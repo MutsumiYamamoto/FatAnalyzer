@@ -233,6 +233,16 @@ void PrintBootSectorInfo(
 
 }
 
+uint32_t GetClusterNumber(
+    const DirectoryEntry& entry)
+{
+    return
+        (static_cast<uint32_t>(
+            entry.firstClusterHigh) << 16)
+        |
+        entry.firstClusterLow;
+}
+
 uint64_t GetRootDirectoryOffset(
     const FAT32BootSector& boot) {
 
@@ -264,11 +274,7 @@ void PrintDirectoryEntry(
         CreateShortName(entry);     // Create a short name from the directory entry
 
     uint32_t cluster =
-        (static_cast<uint32_t>(
-            entry.firstClusterHigh)
-            << 16)
-        |
-        entry.firstClusterLow;
+        GetClusterNumber(entry);
 
     constexpr uint8_t ATTR_DIRECTORY = 0x10;
     constexpr uint8_t ATTR_VOLUME_ID = 0x08;
@@ -286,6 +292,7 @@ void PrintDirectoryEntry(
         std::cout << "[FILE]";
     }
 
+
     std::cout
         << "Name=" << filename
         << " Attr=0x"
@@ -301,59 +308,194 @@ void PrintDirectoryEntry(
 
 
 
-void ReadDirectory(
-	std::ifstream& file,
-	uint64_t offset    
-)
+bool IsEndOfChain(
+    uint32_t cluster)
 {
-
-    file.seekg(offset);
-
-    // Read directory entries
-    constexpr int MAX_ENTRIES = 256;
-
-    for (int i = 0; i < MAX_ENTRIES; i++)
-    {
-        DirectoryEntry entry{}; // Initialize the entry to zero
-
-        file.read(
-            reinterpret_cast<char*>(&entry),    // Read a directory entry from the file
-            sizeof(entry));
-
-        if (!file)
-        {
-            break;
-        }
-
-        // 未使用
-        if (static_cast<uint8_t>(entry.name[0]) == 0x00)
-        {
-            break;
-        }
-
-        // 削除済み
-        if (static_cast<uint8_t>(entry.name[0]) == 0xE5)
-        {
-            continue;
-        }
-
-        // LFN
-        if (entry.attr == 0x0F)
-        {
-            continue;
-        }
-
-
-        PrintDirectoryEntry(entry);
-
-
-    }
-
+    return cluster >= 0x0FFFFFF8;
 }
 
 
 
+uint32_t ReadFatEntry(
+    std::ifstream& file,
+    uint64_t fatOffset,
+    uint32_t cluster)
+{
+    uint64_t pos =
+        fatOffset +
+        static_cast<uint64_t>(cluster) * 4;
 
+    file.seekg(pos);
+
+    uint32_t value = 0;
+
+    file.read(
+        reinterpret_cast<char*>(&value),
+        sizeof(value));
+
+    return value & 0x0FFFFFFF;
+}
+
+bool IsDirectory(
+    const DirectoryEntry& entry)
+{
+    return (entry.attr & 0x10) != 0;
+}
+
+
+void ReadDirectory(
+    std::ifstream& file,
+    const FAT32BootSector& boot,
+    uint64_t fatOffset,
+    uint32_t startCluster,
+    int depth = 0)
+{
+    uint32_t currentCluster =
+        startCluster;
+
+    while (!IsEndOfChain(
+        currentCluster))
+    {
+        uint64_t offset =
+            ClusterToOffset(
+                boot,
+                currentCluster);
+
+        file.clear();
+        file.seekg(offset);
+
+        if (!file)
+        {
+            return;
+        }
+
+        size_t bytesPerCluster =
+            boot.bytesPerSector *
+            boot.sectorsPerCluster;
+
+        size_t entryCount =
+            bytesPerCluster /
+            sizeof(DirectoryEntry);
+
+        std::vector<uint32_t> subDirectories;
+
+        for (size_t i = 0;
+            i < entryCount;
+            i++)
+        {
+            DirectoryEntry entry{};
+
+            file.read(
+                reinterpret_cast<char*>(&entry),
+                sizeof(entry));
+
+            if (!file)
+            {
+                return;
+            }
+
+            // 未使用
+            if ((uint8_t)entry.name[0] == 0x00)
+            {
+                return;
+            }
+
+            // 削除済み
+            if ((uint8_t)entry.name[0] == 0xE5)
+            {
+                continue;
+            }
+
+            // LFN
+            if (entry.attr == 0x0F)
+            {
+                continue;
+            }
+
+            std::string filename =
+                CreateShortName(entry);
+
+            uint32_t cluster =
+                GetClusterNumber(entry);
+
+            //
+            // インデント表示
+            //
+            for (int d = 0; d < depth; d++)
+            {
+                std::cout << "    ";
+            }
+
+            PrintDirectoryEntry(entry);
+
+            //
+            // サブディレクトリを再帰探索
+            //
+            if (IsDirectory(entry))
+            {
+                // "." と ".." は除外
+                if (filename == "." ||
+                    filename == "..")
+                {
+                    continue;
+                }
+
+                // Volume Label除外
+                if (cluster == 0)
+                {
+                    continue;
+                }
+
+                subDirectories.push_back(
+                    cluster);
+
+            }
+
+        }
+
+        for (auto dirCluster : subDirectories)
+        {
+            ReadDirectory(
+                file,
+                boot,
+                fatOffset,
+                dirCluster,
+                depth + 1);
+        }
+
+        currentCluster =
+            ReadFatEntry(
+                file,
+                fatOffset,
+                currentCluster);
+    }
+}
+
+void PrintClusterChain(
+    std::ifstream& file,
+    uint64_t fatOffset,
+    uint32_t startCluster)
+{
+    uint32_t cluster =
+        startCluster;
+
+    while (cluster < 0x0FFFFFF8)
+    {
+        std::cout
+            << cluster
+            << " -> ";
+
+        cluster =
+            ReadFatEntry(
+                file,
+                fatOffset,
+                cluster);
+    }
+
+    std::cout
+        << "EOF"
+        << std::endl;
+}
 
 
 
@@ -386,30 +528,33 @@ int main()
     }
 
 
-	PrintBootSectorInfo(boot);  // Print the boot sector information
-
-	uint64_t rootDirOffset = 
-        GetRootDirectoryOffset(boot);  // Calculate the offset of the root directory
-
-    std::cout << std::dec;  // Reset to decimal output
-    std::cout << std::setfill(' '); // Reset fill character to space
-
-    ReadDirectory(
-        file,
-		rootDirOffset); // Read and print the root directory entries
-
-
     std::cout
-        << "\n===== DATA =====\n";
+        << "\n===== Bios Parameter Block =====\n";
+    PrintBootSectorInfo(boot);  // Print the boot sector information
 
-    uint64_t dataOffset =
-        ClusterToOffset(
-            boot,
-            189);
+
+	uint64_t fatOffset =
+		static_cast<uint64_t>(
+            boot.reservedSectorCount)
+        * boot.bytesPerSector;
+
+	ReadDirectory(
+		file,
+		boot,
+		fatOffset,
+		boot.rootCluster);
+
+
+#if 0
+    std::cout
+        << "\n===== DATA DIRECTORY =====\n";
 
     ReadDirectory(
         file,
-        dataOffset);
+        boot,
+        fatOffset,
+        189);
+#endif
 
     return 0;
 }
