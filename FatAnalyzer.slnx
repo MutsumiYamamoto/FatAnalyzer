@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="FatAnalyzer.vcxproj" />
+  <Project Path="FatAnalyzer.vcxproj" Id="225b2382-80ca-486b-b47e-6ec1a991677e" />
 </Solution>

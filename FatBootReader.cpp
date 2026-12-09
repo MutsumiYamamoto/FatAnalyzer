@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <set>
 #include "FatBootReader.h"
 
 
+// Create a short name from a directory entry
 std::string CreateShortName(
     const DirectoryEntry& entry)
 {
@@ -18,6 +20,7 @@ std::string CreateShortName(
         entry.name + 8,
         entry.name + 11);
 
+    //文字列があって空白で終わている場合は空白を削除
     while (!name.empty() &&
         name.back() == ' ')
     {
@@ -30,6 +33,7 @@ std::string CreateShortName(
         ext.pop_back();
     }
 
+    //nameに.と拡張子を追加
     if (!ext.empty())
     {
         name += ".";
@@ -39,29 +43,15 @@ std::string CreateShortName(
     return name;
 }
 
-// Convert a cluster number to a byte offset in the file
-uint64_t ClusterToOffset(
-    const FAT32BootSector& boot,
-    uint32_t cluster)
-{
-    uint32_t firstDataSector =
-        boot.reservedSectorCount +
-        (boot.numFATs * boot.fatSize32);
 
-    uint64_t sector =
-        firstDataSector +
-        ((uint64_t)cluster - 2)
-        * boot.sectorsPerCluster;
 
-    return sector * boot.bytesPerSector;
-}
-
+// Print information about the boot sector
 void PrintBootSectorInfo(
     const FAT32BootSector& boot)
 {
     std::cout
-        << "Jmp Boot            : "
         << std::hex
+        << "Jmp Boot            : "
         << static_cast<int>(boot.jumpBoot[0])
         << ", " << static_cast<int>(boot.jumpBoot[1])
         << ", " << static_cast<int>(boot.jumpBoot[2])
@@ -74,16 +64,19 @@ void PrintBootSectorInfo(
 
 
     std::cout
+        << std::dec
         << "Bytes Per Sector    : "
         << boot.bytesPerSector
         << std::endl;
 
     std::cout
+        << std::dec
         << "Sectors Per Cluster : "
         << static_cast<int>(boot.sectorsPerCluster)
         << std::endl;
 
     std::cout
+        << std::hex
         << "Reserved Sectors Cnt: "
         << boot.reservedSectorCount
         << std::endl;
@@ -104,12 +97,13 @@ void PrintBootSectorInfo(
         << std::endl;
 
     std::cout
-        << "Media               : "
         << std::hex
+        << "Media               : "
         << static_cast<int>(boot.media)
         << std::endl;
 
     std::cout
+        << std::dec
         << "FAT Size 16         : "
         << boot.fatSize16
         << std::endl;
@@ -233,6 +227,7 @@ void PrintBootSectorInfo(
 
 }
 
+// Get the cluster number from a directory entry
 uint32_t GetClusterNumber(
     const DirectoryEntry& entry)
 {
@@ -243,6 +238,8 @@ uint32_t GetClusterNumber(
         entry.firstClusterLow;
 }
 
+#if 0
+// Calculate the offset of the root directory in bytes
 uint64_t GetRootDirectoryOffset(
     const FAT32BootSector& boot) {
 
@@ -266,7 +263,26 @@ uint64_t GetRootDirectoryOffset(
 	return rootDirOffset;
 
 }
+#endif
 
+// Convert a cluster number to a byte offset in the file
+uint64_t ClusterToOffset(
+    const FAT32BootSector& boot,
+    uint32_t cluster)
+{
+    uint32_t firstDataSector =
+        boot.reservedSectorCount +
+        (boot.numFATs * boot.fatSize32);
+
+    uint64_t sector =
+        firstDataSector +
+        ((uint64_t)cluster - 2)
+        * boot.sectorsPerCluster;
+
+    return sector * boot.bytesPerSector;
+}
+
+// Print information about a directory entry
 void PrintDirectoryEntry(
     const DirectoryEntry& entry) {
 
@@ -292,7 +308,6 @@ void PrintDirectoryEntry(
         std::cout << "[FILE]";
     }
 
-
     std::cout
         << "Name=" << filename
         << " Attr=0x"
@@ -301,13 +316,15 @@ void PrintDirectoryEntry(
         << std::dec
         << " Size=" << entry.fileSize
         << " Cluster=" << cluster
+        << " High=" << entry.firstClusterHigh
+        << " Low=" << entry.firstClusterLow
         << std::endl;
 
 
 }
 
 
-
+// Check if a cluster number indicates the end of a cluster chain
 bool IsEndOfChain(
     uint32_t cluster)
 {
@@ -315,16 +332,21 @@ bool IsEndOfChain(
 }
 
 
-
+// Read a FAT entry for a given cluster number
 uint32_t ReadFatEntry(
     std::ifstream& file,
     uint64_t fatOffset,
     uint32_t cluster)
 {
+    // 現在位置を保存
+    std::streampos currentPos =
+        file.tellg();
+
     uint64_t pos =
         fatOffset +
         static_cast<uint64_t>(cluster) * 4;
 
+    file.clear();
     file.seekg(pos);
 
     uint32_t value = 0;
@@ -333,9 +355,25 @@ uint32_t ReadFatEntry(
         reinterpret_cast<char*>(&value),
         sizeof(value));
 
+    // 読み取り位置を元に戻す
+    file.clear();
+    file.seekg(currentPos);
+
+#if 0
+    std::cout
+        << "FAT[" << cluster << "]"
+        << " Pos=" << pos
+        << " Raw=0x"
+        << std::hex
+        << value
+        << std::dec
+        << std::endl;
+#endif
     return value & 0x0FFFFFFF;
 }
 
+
+// Check if a directory entry represents a directory
 bool IsDirectory(
     const DirectoryEntry& entry)
 {
@@ -343,6 +381,41 @@ bool IsDirectory(
 }
 
 
+// Print the cluster chain starting from a given cluster
+void PrintClusterChain(
+    std::ifstream& file,
+    uint64_t fatOffset,
+    uint32_t startCluster)
+{
+    uint32_t cluster = startCluster;
+
+    while (!IsEndOfChain(cluster))
+    {
+        std::cout << cluster;
+
+        uint32_t next =
+            ReadFatEntry(
+                file,
+                fatOffset,
+                cluster);
+
+        if (IsEndOfChain(next))
+        {
+            std::cout
+                << " -> EOF";
+            break;
+        }
+
+        std::cout
+            << " -> ";
+
+        cluster = next;
+    }
+
+    std::cout << std::endl;
+}
+
+// Read and print the contents of a directory starting from a given cluster
 void ReadDirectory(
     std::ifstream& file,
     const FAT32BootSector& boot,
@@ -350,12 +423,25 @@ void ReadDirectory(
     uint32_t startCluster,
     int depth = 0)
 {
+    std::set<uint32_t> visitedClusters;
+
     uint32_t currentCluster =
         startCluster;
 
     while (!IsEndOfChain(
         currentCluster))
     {
+        if (visitedClusters.count(currentCluster))
+        {
+            std::cout
+                << "Loop detected Cluster="
+                << currentCluster
+                << std::endl;
+            break;
+        }
+
+        visitedClusters.insert(currentCluster);
+
         uint64_t offset =
             ClusterToOffset(
                 boot,
@@ -397,7 +483,7 @@ void ReadDirectory(
             // 未使用
             if ((uint8_t)entry.name[0] == 0x00)
             {
-                return;
+                break;
             }
 
             // 削除済み
@@ -423,10 +509,31 @@ void ReadDirectory(
             //
             for (int d = 0; d < depth; d++)
             {
-                std::cout << "    ";
+                std::cout << "  ";
             }
 
             PrintDirectoryEntry(entry);
+
+#if 0
+			// ファイルの場合はクラスタチェーンを表示は一旦コメントアウト
+            if (!IsDirectory(entry) &&
+                cluster != 0)
+            {
+
+                for (int d = 0; d < depth + 1; d++)
+                {
+                    std::cout << " 　";
+                }
+
+                std::cout
+                    << "Chain : ";
+
+                PrintClusterChain(
+                    file,
+                    fatOffset,
+                    cluster);
+            }
+#endif
 
             //
             // サブディレクトリを再帰探索
@@ -455,6 +562,12 @@ void ReadDirectory(
 
         for (auto dirCluster : subDirectories)
         {
+            std::cout
+                << std::string(depth * 2, ' ')
+                << "[ENTER] Cluster "
+                << dirCluster
+                << std::endl;
+
             ReadDirectory(
                 file,
                 boot,
@@ -471,38 +584,10 @@ void ReadDirectory(
     }
 }
 
-void PrintClusterChain(
-    std::ifstream& file,
-    uint64_t fatOffset,
-    uint32_t startCluster)
-{
-    uint32_t cluster =
-        startCluster;
-
-    while (cluster < 0x0FFFFFF8)
-    {
-        std::cout
-            << cluster
-            << " -> ";
-
-        cluster =
-            ReadFatEntry(
-                file,
-                fatOffset,
-                cluster);
-    }
-
-    std::cout
-        << "EOF"
-        << std::endl;
-}
 
 
 
-
-
-
-
+// Main function to read the FAT32 boot sector and directory entries
 int main()
 {
     const char* drive = R"(\\.\D:)";
@@ -554,7 +639,38 @@ int main()
         boot,
         fatOffset,
         189);
+
+
+
+    std::cout
+        << "\n===== PrintClusterChain =====\n";
+    PrintClusterChain(
+        file,
+        fatOffset,
+        6);
+
+
+
+    std::cout << "\n===== FAT DUMP =====" << std::endl;
+
+    for (uint32_t c = 180; c <= 210; c++)
+    {
+        uint32_t next =
+            ReadFatEntry(
+                file,
+                fatOffset,
+                c);
+
+        std::cout
+            << "FAT[" << c << "]="
+            << next
+            << std::endl;
+    }
 #endif
+
+
+
+
 
     return 0;
 }
