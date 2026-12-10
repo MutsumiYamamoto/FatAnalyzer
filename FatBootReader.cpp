@@ -401,7 +401,7 @@ void DumpFatEntries(
 {
     std::cout
         << "\n===== Dump FAT entries ====="
-        << fatOffset
+ //       << fatOffset
         << std::endl;
 
     for (uint32_t c = start; c <= end; ++c)
@@ -428,7 +428,7 @@ void DumpFatRaw(
 {
     std::cout
         << "\n===== DUMP FAT RAW ====="
-        << fatOffset
+ //       << fatOffset
         << std::endl;
 
     file.clear();
@@ -503,7 +503,8 @@ void ReadDirectory(
 	const FAT32BootSector& boot,    // Reference to the FAT32 boot sector structure
 	uint64_t fatOffset,             // Offset of the FAT in bytes
 	uint32_t startCluster,          // Starting cluster number of the directory
-    int depth = 0)                  // Depth of the directory for indentation
+    int depth,                  // Depth of the directory for indentation
+    const DisplayOption& option = DisplayOption{})
 {
     std::set<uint32_t> visitedClusters;
 
@@ -597,7 +598,8 @@ void ReadDirectory(
 			PrintDirectoryEntry(entry); // Print information about the directory entry
 #define SEARCH_FILE_CHAIN   //有効にするとFATチェーンをEOFまで表示できる
 #ifdef SEARCH_FILE_CHAIN
-            if (!IsDirectory(entry) &&
+            if (option.showClusterChain && 
+                !IsDirectory(entry) &&
                 cluster != 0)
             {
                 // 現在位置を保存
@@ -685,7 +687,8 @@ void ReadDirectory(
                 boot,
                 fatOffset,
                 dirCluster,
-                depth + 1);
+                depth + 1,
+                option);
         }
 
         currentCluster =
@@ -699,6 +702,11 @@ void ReadDirectory(
 
 int ReadBootSector()
 {
+    std::cout
+        << "\n===== SHOW BOOT SECTOR ====="
+        //       << fatOffset
+        << std::endl;
+
     const char* drive = R"(\\.\D:)";
 
     std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
@@ -728,6 +736,11 @@ int ReadBootSector()
 
 int ReadRootDirectory()
 {
+    std::cout
+        << "\n===== SHOW ROOT DIRECTORY ====="
+        //       << fatOffset
+        << std::endl;
+
     const char* drive = R"(\\.\D:)";
 
     std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
@@ -755,17 +768,26 @@ int ReadRootDirectory()
             boot.reservedSectorCount)
         * boot.bytesPerSector;  // Calculate the offset of the FAT in bytes
 
+    DisplayOption option;
+    option.showClusterChain = false;
+
     ReadDirectory(
         file,
         boot,
         fatOffset,
-        boot.rootCluster);  // Read and print the root directory entries starting from the root cluster
-
+        boot.rootCluster,  // Read and print the root directory entries starting from the root cluster
+		0,  // Depth for indentation
+        option);
 }
 
 
 int ReadRootDirectoryWithClusterChain()
 {
+    std::cout
+        << "\n===== SHOW ROOT DIRECTORY AND CLUSTER CHAIN ====="
+        //       << fatOffset
+        << std::endl;
+
     const char* drive = R"(\\.\D:)";
 
     std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
@@ -793,27 +815,113 @@ int ReadRootDirectoryWithClusterChain()
             boot.reservedSectorCount)
         * boot.bytesPerSector;  // Calculate the offset of the FAT in bytes
 
+    DisplayOption option;
+    option.showClusterChain = true;
+
     ReadDirectory(
         file,
         boot,
         fatOffset,
-        boot.rootCluster);
+        boot.rootCluster,  // Read and print the root directory entries starting from the root cluster
+		0,  // Depth for indentation
+        option);
 
 }
+
+
+int ShowDumpFatRaw()
+{
+    const char* drive = R"(\\.\D:)";
+
+    std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
+
+    if (!file)
+    {
+        std::cout << "Drive open failed." << std::endl;
+        return 1;
+    }
+
+    FAT32BootSector boot{}; // Create a FAT32BootSector structure to hold the boot sector data
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot));  // Read the boot sector into the structure
+
+    if (!file)
+    {
+        std::cout << "Read failed." << std::endl;
+        return 1;
+    }
+
+    uint64_t fatOffset =
+        static_cast<uint64_t>(
+            boot.reservedSectorCount)
+        * boot.bytesPerSector;  // Calculate the offset of the FAT in bytes
+
+    int bytes;
+    std::cout << "input display byte nums: " << std::endl;
+    std::cin >> bytes;
+
+    DumpFatRaw(
+        file,
+        fatOffset,
+        bytes); // Dump the first 32 bytes of the FAT
+}
+
+int ShowDumpFatEntries()
+{
+    const char* drive = R"(\\.\D:)";
+
+    std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
+
+    if (!file)
+    {
+        std::cout << "Drive open failed." << std::endl;
+        return 1;
+    }
+
+    FAT32BootSector boot{}; // Create a FAT32BootSector structure to hold the boot sector data
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot));  // Read the boot sector into the structure
+
+    if (!file)
+    {
+        std::cout << "Read failed." << std::endl;
+        return 1;
+    }
+
+    uint64_t fatOffset =
+        static_cast<uint64_t>(
+            boot.reservedSectorCount)
+        * boot.bytesPerSector;  // Calculate the offset of the FAT in bytes
+
+    int startCluster;
+    int endCluster;
+    std::cout << "input start cluster: " << std::endl;
+    std::cin >> startCluster;
+    std::cout << "input end cluster: " << std::endl;
+    std::cin >> endCluster;
+    DumpFatEntries(file, fatOffset, startCluster, endCluster); // Dump FAT entries from cluster 0 to 20
+}
+
 
 
 // Main function to read the FAT32 boot sector and directory entries
 int main()
 {
-#if 1   //Select Menu
+
 
     while (true) {
 		std::cout
 			<< "\n===== FAT32 Reader Menu =====\n"
 			<< "1. Read Boot Sector\n"
 			<< "2. Read Root Directory\n"
-            << "3. Read Root Directory with cluster chain"
-			<< "0. Exit\n"
+            << "3. Read Root Directory with cluster chain\n"
+            << "4. DUMP FAT RAW\n"
+            << "5. DUMP FAT ENTRIES\n"
+            << "0. Exit\n"
 			<< "Select an option: ";
 		int choice;
 		std::cin >> choice;
@@ -827,6 +935,12 @@ int main()
 			break;
         case 3:
             ReadRootDirectoryWithClusterChain();
+            break;        
+        case 4:
+            ShowDumpFatRaw();
+            break;        
+        case 5:
+            ShowDumpFatEntries();
             break;
 		case 0:
 			return 0;
@@ -836,44 +950,6 @@ int main()
 		}
 
     }
-
-
-#else
-    const char* drive = R"(\\.\D:)";
-
-	std::ifstream file(drive, std::ios::binary);    // Open the drive in binary mode
-
-    if (!file)
-    {
-        std::cout << "Drive open failed." << std::endl;
-        return 1;
-    }
-
-	FAT32BootSector boot{}; // Create a FAT32BootSector structure to hold the boot sector data
-
-    file.read(
-        reinterpret_cast<char*>(&boot),
-		sizeof(boot));  // Read the boot sector into the structure
-
-    if (!file)
-    {
-        std::cout << "Read failed." << std::endl;
-        return 1;
-    }
-
-
-    PrintBootSectorInfo(boot);  // Print the boot sector information
-
-
-	uint64_t fatOffset =
-		static_cast<uint64_t>(
-            boot.reservedSectorCount)
-		* boot.bytesPerSector;  // Calculate the offset of the FAT in bytes
-	ReadDirectory(
-		file,
-		boot,
-		fatOffset,
-		boot.rootCluster); 
 
 
 #if 0
@@ -919,7 +995,6 @@ int main()
 
 #endif
 
-#endif
 
 
     return 0;

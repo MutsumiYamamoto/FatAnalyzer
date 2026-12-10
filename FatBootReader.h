@@ -75,3 +75,9 @@ struct DirectoryEntry
 	uint32_t fileSize;			// Size of the file in bytes
 };
 #pragma pack(pop)
+
+
+struct DisplayOption
+{
+	bool showClusterChain = false;
+};
