@@ -352,12 +352,10 @@ uint32_t ReadFatEntry(
         << std::endl;
 #endif
 
-//#define STOP_SEARCH_CHAIN  //有効にするとクラスタチェーンを途中でやめてしまう
-#ifdef STOP_SEARCH_CHAIN  //クラスタチェーンを途中でやめてしまう
-    // 現在位置を保存
-    std::streampos currentPos =
-    file.tellg();
-#endif  //STOP_SEARCH_CHAIN  //クラスタチェーンを途中でやめてしまう
+    file.clear();
+    file.seekg(fatOffset);
+    file.peek();    //この処理がないとFATチェーンを途中から読めない
+
     uint64_t pos =
         fatOffset +
         static_cast<uint64_t>(cluster) * 4;
@@ -371,12 +369,6 @@ uint32_t ReadFatEntry(
         reinterpret_cast<char*>(&value),
         sizeof(value));
 
-#ifdef STOP_SEARCH_CHAIN  //クラスタチェーンを途中でやめてしまう
-    // 読み取り位置を元に戻す
-    file.clear();
-    file.seekg(currentPos);
-#endif  //STOP_SEARCH_CHAIN
-
 #if 0
     std::cout
         << "** FAT[" << cluster << "]"
@@ -388,6 +380,7 @@ uint32_t ReadFatEntry(
         << " **"
         << std::endl;
 #endif
+
     return value & 0x0FFFFFFF;
 }
 
@@ -596,8 +589,7 @@ void ReadDirectory(
             }
 
 			PrintDirectoryEntry(entry); // Print information about the directory entry
-#define SEARCH_FILE_CHAIN   //有効にするとFATチェーンをEOFまで表示できる
-#ifdef SEARCH_FILE_CHAIN
+
             if (option.showClusterChain && 
                 !IsDirectory(entry) &&
                 cluster != 0)
@@ -605,26 +597,17 @@ void ReadDirectory(
                 // 現在位置を保存
                 std::streampos currentPos =
                     file.tellg();
-#define NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
+//#define NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
 #ifdef NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
-//                   std::cout
-//                    << "\n!! file attribute cluster found ["
-//                    << cluster
-//                    << "] -> search chain"
-//                    << std::endl;
-
- //               DumpFatRaw(
- //                   file,
- //                   fatOffset,
- //                   16); // Dump the first 32 bytes of the FAT
 
                 file.clear();
                 file.seekg(fatOffset);
-                unsigned char c = 0;
-                file.read(
-                    reinterpret_cast<char*>(&c),
-					1); //この一行がないとFATチェーンをEOFまで表示できない
 
+                file.peek();
+ //               unsigned char c = 0;
+ //               file.read(reinterpret_cast<char*>(&c),1); //この一行がないとFATチェーンをEOFまで表示できない
+ //               char c;
+ //               file.get(c);
 
 #endif  //NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
 
@@ -645,10 +628,7 @@ void ReadDirectory(
                 file.clear();
                 file.seekg(currentPos);
             }
-#endif //SEARCH_FILE_CHAIN   //有効にするとFATチェーンをEOFまで表示できる
-//            std::cout
-//                << "\n -> search next subdirectory chain"
-//                << std::endl;
+
             //
             // サブディレクトリを再帰探索
             //
