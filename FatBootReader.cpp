@@ -597,19 +597,6 @@ void ReadDirectory(
                 // 現在位置を保存
                 std::streampos currentPos =
                     file.tellg();
-//#define NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
-#ifdef NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
-
-                file.clear();
-                file.seekg(fatOffset);
-
-                file.peek();
- //               unsigned char c = 0;
- //               file.read(reinterpret_cast<char*>(&c),1); //この一行がないとFATチェーンをEOFまで表示できない
- //               char c;
- //               file.get(c);
-
-#endif  //NEED_FAT_CHAIN   //この処理がないとFATチェーンをEOFまで表示できない
 
                 for (int d = 0; d < depth + 1; d++)
                 {
