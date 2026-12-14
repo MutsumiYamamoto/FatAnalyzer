@@ -139,10 +139,20 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="FatReadDirectoryEntry.cpp" />
     <ClCompile Include="FatBootReader.cpp" />
+    <ClCompile Include="FatDumpTools.cpp" />
+    <ClCompile Include="FatReadBootSector.cpp" />
+    <ClCompile Include="FatReadDirectory.cpp" />
+    <ClCompile Include="FatReadMasterBootRecrd.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="FatBootReader.h" />
+    <ClInclude Include="FatDumpTools.h" />
+    <ClInclude Include="FatReadBootSector.h" />
+    <ClInclude Include="FatReadDirectory.h" />
+    <ClInclude Include="FatReadDirectoryEntry.h" />
+    <ClInclude Include="FatReadMasterBootRecord.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
