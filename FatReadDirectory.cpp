@@ -43,15 +43,53 @@ uint32_t ReadFatEntry(
 		fatOffset +
 		static_cast<uint64_t>(cluster) * 4;
 
+	// 目的位置を含むセクタの先頭
+	uint64_t sectorStart =
+		(pos / 512) * 512;
+
+	// セクタ境界へ移動
+	file.clear();
+	file.seekg(sectorStart);
+	file.peek();  //大容量ファイルを最後までクラスタチェーン出来ない件に対応
+
+	// 目的位置へ移動
 	file.clear();
 	file.seekg(pos);
+
+#if 0
+	// seekg直後の状態を確認
+	if (cluster >= 127 && cluster <= 131)
+	{
+		std::cout
+			<< "[DEBUG SEEK] cluster=" << cluster
+			<< " pos=" << pos
+			<< " good=" << file.good()
+			<< " fail=" << file.fail()
+			<< " bad=" << file.bad()
+			<< std::endl;
+	}
+#endif
 
 	uint32_t value = 0;
 
 	file.read(
 		reinterpret_cast<char*>(&value),
 		sizeof(value));
-
+#if 0
+	if (cluster >= 127 && cluster <= 131)
+	{
+		std::cout
+			<< "[DEBUG FAT] cluster=" << cluster
+			<< " pos=" << pos
+			<< " value=0x" << std::hex << value
+			<< std::dec
+			<< " good=" << file.good()
+			<< " fail=" << file.fail()
+			<< " bad=" << file.bad()
+			<< " eof=" << file.eof()
+			<< std::endl;
+	}
+#endif
 	return value & 0x0FFFFFFF;
 }
 
@@ -257,7 +295,35 @@ void ReadDirectory(
 
 				// 読み取り位置を元に戻す
 				file.clear();
+
+				// セクタ境界に移動してから読み取り位置を復元
+				uint64_t pos =
+					static_cast<uint64_t>(currentPos);
+				uint64_t sectorStart =
+					(pos / boot.bytesPerSector)
+					* boot.bytesPerSector;
+				file.seekg(sectorStart);  //ファイル発見時のクラスタチェーン表示後、そのディレクトリの探索をやめてしまう件に対応
+				file.peek();
+
+				file.clear();
 				file.seekg(currentPos);
+
+#if 0
+				// 復元状態の確認
+				std::cout
+					<< "[DEBUG] currentPos="
+					<< currentPos
+					<< " rdstate="
+					<< file.rdstate()
+					<< " bad="
+					<< file.bad()
+					<< " fail="
+					<< file.fail()
+					<< " eof="
+					<< file.eof()
+					<< std::endl;
+#endif
+
 			}
 
 			//
