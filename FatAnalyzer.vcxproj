@@ -144,6 +144,7 @@
     <ClCompile Include="FatDumpTools.cpp" />
     <ClCompile Include="FatReadBootSector.cpp" />
     <ClCompile Include="FatReadDirectory.cpp" />
+    <ClCompile Include="FatReadFatEntry.cpp" />
     <ClCompile Include="FatReadMasterBootRecrd.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -152,6 +153,7 @@
     <ClInclude Include="FatReadBootSector.h" />
     <ClInclude Include="FatReadDirectory.h" />
     <ClInclude Include="FatReadDirectoryEntry.h" />
+    <ClInclude Include="FatReadFatEntry.h" />
     <ClInclude Include="FatReadMasterBootRecord.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -16,6 +16,7 @@
 #include "FatReadMasterBootRecord.h"
 #include "FatReadDirectory.h"
 #include "FatDumpTools.h"
+#include "FatReadFatEntry.h"
 
 
 

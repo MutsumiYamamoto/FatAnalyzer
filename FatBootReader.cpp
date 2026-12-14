@@ -15,7 +15,7 @@
 #include "FatReadDirectoryEntry.h"
 #include "FatReadDirectory.h"
 #include "FatDumpTools.h"
-
+#include "FatReadFatEntry.h"
 
 
 
