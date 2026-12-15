@@ -60,3 +60,36 @@ void PrintBootSectorInfo(
     const FAT32BootSector& boot);
 
 int ReadBootSector();
+
+
+#pragma pack(push,1)
+struct exFATBootSector
+{
+	uint8_t jumpBoot[3];				// Jump instruction to boot code
+	char fileSystemName[8];				// "EXFAT   "ÅiññîˆÇ…ãÛîí3ï∂éöÅj
+	uint8_t mustBeZero[53];				// Reserved and must be zero
+
+	uint64_t partitionOffset;			// Partition offset in sectors
+	uint64_t volumeLength;				// Volume length in sectors
+	uint32_t fatOffset;					// FAT offset in sectors from the start of the volume
+	uint32_t fatLength;					// FAT length in sectors
+	uint32_t clusterHeapOffset;			// Cluster heap offset in sectors from the start of the volume
+	uint32_t clusterCount;				// Number of clusters in the cluster heap
+	uint32_t firstClusterOfRootDirectory;	// First cluster of the root directory
+	uint32_t volumeSerialNumber;		// Volume serial number
+	uint16_t fileSystemRevision;		// exFAT file system revision
+	uint16_t volumeFlags;				// Volume status flags
+	uint8_t bytesPerSectorShift;		// Log2 bytes per sector
+	uint8_t sectorsPerClusterShift;		// Log2 sectors per cluster
+	uint8_t numberOfFats;				// Number of FATs
+	uint8_t driveSelect;				// Drive number used by boot code
+	uint8_t percentInUse;				// Percentage of allocated clusters
+	uint8_t reserved[7];				// Reserved and must be zero
+
+	uint8_t bootCode[390];				// Boot code
+	uint16_t bootSectorSignature;		// Boot sector signature (0xAA55)
+};
+#pragma pack(pop)
+
+static_assert(sizeof(exFATBootSector) == 512, "exFAT boot sector must be 512 bytes");
+

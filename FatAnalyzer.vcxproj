@@ -139,6 +139,8 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="ExFatReadBootSector.cpp" />
+    <ClCompile Include="ExFatReadFatEntry.cpp" />
     <ClCompile Include="FatReadDirectoryEntry.cpp" />
     <ClCompile Include="FatBootReader.cpp" />
     <ClCompile Include="FatDumpTools.cpp" />
@@ -146,8 +148,12 @@
     <ClCompile Include="FatReadDirectory.cpp" />
     <ClCompile Include="FatReadFatEntry.cpp" />
     <ClCompile Include="FatReadMasterBootRecrd.cpp" />
+    <ClCompile Include="FileSystemDetector.cpp" />
+    <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ExFatReadBootSector.h" />
+    <ClInclude Include="ExFatReadFatEntry.h" />
     <ClInclude Include="FatBootReader.h" />
     <ClInclude Include="FatDumpTools.h" />
     <ClInclude Include="FatReadBootSector.h" />
@@ -155,6 +161,7 @@
     <ClInclude Include="FatReadDirectoryEntry.h" />
     <ClInclude Include="FatReadFatEntry.h" />
     <ClInclude Include="FatReadMasterBootRecord.h" />
+    <ClInclude Include="FileSystemDetector.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
