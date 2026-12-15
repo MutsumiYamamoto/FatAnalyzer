@@ -34,6 +34,7 @@ int main()
 			<< "4. DUMP FAT RAW\n"
 			<< "5. DUMP FAT ENTRIES\n"
 			<< "6. SHOW MASTER BOOT RECORD\n"
+			<< "7. DUMP FILE DATA\n"
 			<< "0. Exit\n"
 			<< "Select an option: ";
 		int choice;
@@ -57,6 +58,9 @@ int main()
 			break;
 		case 6:
 			ShowMasterBootRecord();
+			break;
+		case 7:
+			ShowDumpFileData();
 			break;
 		case 0:
 			return 0;

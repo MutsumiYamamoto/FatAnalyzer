@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <fstream>
 
+
 void DumpFatRaw(
 	std::ifstream& file,
 	uint64_t fatOffset,
@@ -21,4 +22,4 @@ void DumpFatEntries(
 
 int ShowDumpFatEntries();
 
-
+int ShowDumpFileData();

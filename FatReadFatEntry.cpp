@@ -45,7 +45,7 @@ uint32_t ReadFatEntry(
 
 	// 目的位置を含むセクタの先頭
 	uint64_t sectorStart =
-		(pos / 512) * 512;
+		(pos / 512) * 512;		// 512:boot.bytesPerSector
 
 	// セクタ境界へ移動
 	file.clear();
