@@ -142,7 +142,6 @@
     <ClCompile Include="ExFatReadBootSector.cpp" />
     <ClCompile Include="ExFatReadFatEntry.cpp" />
     <ClCompile Include="FatReadDirectoryEntry.cpp" />
-    <ClCompile Include="FatBootReader.cpp" />
     <ClCompile Include="FatDumpTools.cpp" />
     <ClCompile Include="FatReadBootSector.cpp" />
     <ClCompile Include="FatReadDirectory.cpp" />

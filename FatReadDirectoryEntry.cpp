@@ -1,13 +1,6 @@
-#include <iostream>
-#include <fstream>
-#include <iomanip>
 #include <cstdint>
+#include <iostream>
 #include <string>
-#include <vector>
-#include <set>
-
-#include <cerrno>
-#include <cstring>
 
 #include "FatReadDirectoryEntry.h"
 

@@ -1,21 +1,16 @@
 
 
-#include <iostream>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
-#include <cstdint>
-#include <string>
-#include <vector>
+#include <iostream>
 #include <set>
+#include <string>
 
-#include <cerrno>
-#include <cstring>
-
-#include "FatBootReader.h"
-#include "FatReadBootSector.h"
-#include "FatReadMasterBootRecord.h"
-#include "FatReadDirectory.h"
 #include "FatDumpTools.h"
+#include "FatReadBootSector.h"
 #include "FatReadFatEntry.h"
 
 

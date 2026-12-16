@@ -1,12 +1,12 @@
-#include <iostream>
+#include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
-#include <cstdint>
+#include <iostream>
 #include <string>
-#include <cstring>
 
-#include "FatReadBootSector.h"
 #include "ExFatReadBootSector.h"
+#include "FatReadBootSector.h"
 
 // exFAT Boot Sectorを読み込んで表示する
 void ReadExFatBootSector()

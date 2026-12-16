@@ -1,14 +1,13 @@
-#include <iostream>
-#include <fstream>
-#include <iomanip>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
 #include <set>
-#include <limits>
-#include <algorithm>
 
-#include "FatReadBootSector.h"
 #include "ExFatReadFatEntry.h"
+#include "FatReadBootSector.h"
 
 // 解析対象ドライブ
 static constexpr const char* DRIVE_PATH = R"(\\.\D:)";

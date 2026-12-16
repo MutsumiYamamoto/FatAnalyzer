@@ -1,7 +1,7 @@
 #pragma once
 
-
-
+#include <cstdint>
+#include <fstream>
 
 // Read a FAT entry for a given cluster number
 uint32_t ReadFatEntry(

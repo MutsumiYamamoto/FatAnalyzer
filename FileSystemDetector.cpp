@@ -1,6 +1,7 @@
 #include "FileSystemDetector.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
