@@ -1,6 +1,9 @@
 
+//#include <windows.h>
 #include <fstream>
 #include <iostream>
+
+
 
 #include "FatDumpTools.h"
 #include "FatReadBootSector.h"
@@ -10,11 +13,16 @@
 #include "FileSystemDetector.h"
 #include "ExFatReadBootSector.h"
 #include "ExFatReadFatEntry.h"
+#include "ExFatReadRootDirectory.h"
+#include "ExFatDirectory.h"
 
 
 // Main function to read the FAT32 boot sector and directory entries
 int main()
 {
+	// コンソールの出力コードページをUTF-8に設定
+//	SetConsoleOutputCP(CP_UTF8);
+
 	// ===== ファイルシステム判定 =====
 
 	std::ifstream file(
@@ -52,12 +60,12 @@ int main()
 			// FAT32用メニュー
 			std::cout
 				<< "\n===== FAT32 Reader Menu =====\n"
-				<< "1. Read Boot Sector\n"
-				<< "2. Read Root Directory\n"
-				<< "3. Read Root Directory with cluster chain\n"
-				<< "4. DUMP FAT RAW\n"
-				<< "5. DUMP FAT ENTRIES\n"
-				<< "6. SHOW MASTER BOOT RECORD\n"
+				<< "1. SHOW MASTER BOOT RECORD\n"
+				<< "2. Read Boot Sector\n"
+				<< "3. Read Root Directory\n"
+				<< "4. Read Root Directory with cluster chain\n"
+				<< "5. DUMP FAT RAW\n"
+				<< "6. DUMP FAT ENTRIES\n"
 				<< "7. DUMP FILE DATA\n"
 				<< "0. Exit\n"
 				<< "Select an option: ";
@@ -67,15 +75,23 @@ int main()
 			// exFAT用メニュー
 			std::cout
 				<< "\n===== exFAT Reader Menu =====\n"
-				<< "1. Read Boot Sector\n"
-				<< "2. Read Root Directory (Not implemented)\n"
-				<< "3. Read Root Directory with cluster chain (Not implemented)\n"
-				<< "4. DUMP FAT RAW\n"
-				<< "5. DUMP FAT ENTRIES\n"
-				<< "6. SHOW MASTER BOOT RECORD\n"
+				<< "1. SHOW MASTER BOOT RECORD\n"
+				<< "2. Read Boot Sector\n"
+				<< "3. SHOW ROOT DIRECTORY OFFSET\n"
+				<< "4. Read Root Directory with cluster chain (Not implemented)\n"
+				<< "5. DUMP FAT RAW\n"
+				<< "6. DUMP FAT ENTRIES\n"
 				<< "7. DUMP FILE DATA (Not implemented)\n"
 				<< "8. SHOW ALLOCATION BITMAP (Not implemented)\n"
 				<< "9. SHOW FAT CLUSTER CHAIN\n"
+				<< "10. DUMP ROOT DIRECTORY RAW\n"
+				<< "11. SHOW ALLOCATION BITMAP ENTRY\n"
+				<< "12. DUMP ALLOCATION BITMAP RAW\n"
+				<< "13. SHOW CLUSTER ALLOCATION STATUS\n"
+				<< "14. SHOW ALLOCATION SUMMARY\n"
+				<< "15. SHOW FILE DIRECTORY ENTRIES\n"
+				<< "16. SHOW STREAM EXTENSION ENTRIES\n"
+				<< "17. SHOW FILE NAME ENTRIES\n"
 				<< "0. Exit\n"
 				<< "Select an option: ";
 		}
@@ -95,11 +111,11 @@ int main()
 		case 0:
 			return 0;
 
-		case 6:
+		case 1:
 			ShowMasterBootRecord();	// MBR解析は共通機能
 			break;
 
-		case 1:
+		case 2:
 			if (fsType == FileSystemType::FAT32)
 			{
 				ReadBootSector();
@@ -110,7 +126,20 @@ int main()
 			}
 			break;
 
-		case 4:
+		case 3:
+			if (fsType == FileSystemType::FAT32)
+			{
+				// 従来のFAT32 Root Directory表示
+				ReadRootDirectory(false);
+			}
+			else if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT Root Directory開始アドレス表示
+				ShowExFatRootDirectoryOffset();
+			}
+			break;
+
+		case 5:
 			if (fsType == FileSystemType::FAT32)
 			{
 				ShowDumpFatRaw();
@@ -121,7 +150,7 @@ int main()
 			}
 			break;
 
-		case 5:
+		case 6:
 			if (fsType == FileSystemType::FAT32)
 			{
 				ShowDumpFatEntries();
@@ -129,6 +158,19 @@ int main()
 			else if (fsType == FileSystemType::exFAT)
 			{
 				ShowExFatDumpFatEntries();
+			}
+			break;
+
+		case 8:
+			if (fsType == FileSystemType::exFAT)
+			{
+				std::cout
+					<< "Allocation Bitmap function is not implemented yet."
+					<< std::endl;
+			}
+			else
+			{
+				std::cout << "Invalid option." << std::endl;
 			}
 			break;
 
@@ -143,8 +185,103 @@ int main()
 			}
 			break;
 
-		case 2:
-		case 3:
+		case 10:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT Root DirectoryのRAWデータを表示
+				ShowExFatRootDirectoryRaw();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 11:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// Allocation Bitmap Entryを自動検索する
+				ShowExFatAllocationBitmapEntry();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 12:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// Allocation Bitmap本体を読み込んで表示
+				ShowExFatAllocationBitmapRaw();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 13:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// 指定クラスタの使用状態を表示する
+				ShowExFatClusterAllocation();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 14:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// Allocation Bitmap全体を集計する
+				ShowExFatAllocationSummary();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 15:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT File Directory Entryを解析する
+				ShowExFatFileDirectoryEntries();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 16:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// Stream Extension Entryを解析して表示する
+				ShowExFatStreamExtensionEntries();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 17:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT File Name Entryを解析して表示する
+				ShowExFatFileNameEntries();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 4:
 		case 7:
 
 
@@ -153,13 +290,7 @@ int main()
 				//FAT32解析
 				switch (choice)
 				{
-				case 1:
-					ReadBootSector();
-					break;
-				case 2:
-					ReadRootDirectory(false);
-					break;
-				case 3:
+				case 4:
 					ReadRootDirectory(true);
 					break;
 				case 7:
@@ -175,19 +306,6 @@ int main()
 				std::cout
 					<< "exFAT function is not implemented yet."
 					<< std::endl;
-			}
-			break;
-
-		case 8:
-			if (fsType == FileSystemType::exFAT)
-			{
-				std::cout
-					<< "Allocation Bitmap function is not implemented yet."
-					<< std::endl;
-			}
-			else
-			{
-				std::cout << "Invalid option." << std::endl;
 			}
 			break;
 
