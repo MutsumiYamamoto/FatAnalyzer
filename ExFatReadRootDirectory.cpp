@@ -7,6 +7,7 @@
 #include <array>
 #include <algorithm>
 #include <vector>
+#include <unordered_set>
 
 
 #include "FatReadBootSector.h"
@@ -1801,4 +1802,771 @@ void ShowExFatAllocationSummary()
 
     std::cout
         << "Allocation summary completed.\n";
+}
+
+// ============================================================
+// STEP 6-1
+// exFAT Root DirectoryのFATクラスタチェーンを取得して表示する
+//
+// 1. Boot Sectorを読み込む
+// 2. Root Directoryの開始クラスタを取得する
+// 3. FATエントリを参照して次のクラスタを取得する
+// 4. EOCまでクラスタチェーンを追跡する
+// 5. 不正クラスタ・循環を検出する
+// ============================================================
+
+void ShowExFatRootDirectoryClusterChain()
+{
+    std::cout
+        << "\n===== exFAT ROOT DIRECTORY CLUSTER CHAIN =====\n";
+
+    // --------------------------------------------------------
+    // 1. exFATボリュームを開く
+    // --------------------------------------------------------
+
+    std::ifstream file(
+        R"(\\.\D:)",
+        std::ios::in | std::ios::binary
+    );
+
+    if (!file.is_open())
+    {
+        std::cout << "Drive open failed.\n";
+        return;
+    }
+
+    // --------------------------------------------------------
+    // 2. Boot Sectorを読み込む
+    // --------------------------------------------------------
+
+    exFATBootSector boot{};
+
+    file.seekg(0, std::ios::beg);
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot)
+    );
+
+    if (!file)
+    {
+        std::cout << "Boot Sector read failed.\n";
+        return;
+    }
+
+    // exFAT識別文字列とBoot Sector署名を確認する
+    if (std::memcmp(
+        boot.fileSystemName,
+        "EXFAT   ",
+        8) != 0 ||
+        boot.bootSectorSignature != 0xAA55)
+    {
+        std::cout << "Invalid exFAT Boot Sector.\n";
+        return;
+    }
+
+    // --------------------------------------------------------
+    // 3. Boot Sectorのパラメータを確認する
+    // --------------------------------------------------------
+
+    if (boot.bytesPerSectorShift < 9 ||
+        boot.bytesPerSectorShift > 12 ||
+        boot.sectorsPerClusterShift >
+        25 - boot.bytesPerSectorShift ||
+        boot.clusterCount == 0)
+    {
+        std::cout << "Invalid exFAT parameters.\n";
+        return;
+    }
+
+    // 1セクタのバイト数
+    uint64_t bytesPerSector =
+        1ULL << boot.bytesPerSectorShift;
+
+    // 1クラスタのバイト数
+    uint64_t bytesPerCluster =
+        bytesPerSector *
+        (1ULL << boot.sectorsPerClusterShift);
+
+    // Cluster Heapの開始バイト位置
+    uint64_t clusterHeapOffset =
+        static_cast<uint64_t>(boot.clusterHeapOffset)
+        * bytesPerSector;
+
+    // FATの開始バイト位置
+    uint64_t fatOffset =
+        static_cast<uint64_t>(boot.fatOffset)
+        * bytesPerSector;
+
+    // FATのサイズ（バイト）
+    uint64_t fatLengthBytes =
+        static_cast<uint64_t>(boot.fatLength)
+        * bytesPerSector;
+
+    // ボリューム全体のバイト数
+    uint64_t volumeBytes =
+        boot.volumeLength * bytesPerSector;
+
+    // 有効クラスタ番号の上限（この値は含まない）
+    uint64_t maxClusterExclusive =
+        static_cast<uint64_t>(boot.clusterCount) + 2;
+
+    // FAT領域がボリューム内にあることを確認する
+    if (fatOffset >= volumeBytes ||
+        fatLengthBytes > volumeBytes - fatOffset ||
+        fatLengthBytes < maxClusterExclusive * 4)
+    {
+        std::cout << "Invalid FAT region.\n";
+        return;
+    }
+
+    // --------------------------------------------------------
+    // 4. Root Directoryの開始クラスタを取得する
+    // --------------------------------------------------------
+
+    uint32_t currentCluster =
+        boot.firstClusterOfRootDirectory;
+
+    if (currentCluster < 2 ||
+        static_cast<uint64_t>(currentCluster) >=
+        maxClusterExclusive)
+    {
+        std::cout << "Invalid root cluster.\n";
+        return;
+    }
+
+    std::cout
+        << "Root Directory Start Cluster : "
+        << currentCluster << '\n'
+
+        << "Bytes Per Cluster : "
+        << bytesPerCluster << '\n'
+
+        << "FAT Start Offset : 0x"
+        << std::hex
+        << std::uppercase
+        << fatOffset
+        << std::dec
+        << '\n';
+
+    // --------------------------------------------------------
+    // 5. FATクラスタチェーンを追跡する
+    // --------------------------------------------------------
+
+    // 訪問済みクラスタを記録して循環を検出する
+    std::unordered_set<uint32_t> visitedClusters;
+
+    uint64_t clusterCount = 0;
+
+    while (true)
+    {
+        // クラスタ番号の妥当性を確認する
+        if (currentCluster < 2 ||
+            static_cast<uint64_t>(currentCluster) >=
+            maxClusterExclusive)
+        {
+            std::cout << "Invalid cluster number.\n";
+            return;
+        }
+
+        // 同じクラスタを再訪問した場合は循環
+        if (!visitedClusters.insert(currentCluster).second)
+        {
+            std::cout << "FAT chain loop detected.\n";
+            return;
+        }
+
+        // ----------------------------------------------------
+        // 6. クラスタのデータ開始位置を計算する
+        // ----------------------------------------------------
+
+        // exFATではクラスタ2がCluster Heapの先頭
+        //
+        // DataOffset =
+        // ClusterHeapOffset +
+        // (ClusterNumber - 2) * BytesPerCluster
+        //
+        uint64_t dataOffset =
+            clusterHeapOffset +
+            (static_cast<uint64_t>(currentCluster) - 2)
+            * bytesPerCluster;
+
+        if (dataOffset >= volumeBytes ||
+            bytesPerCluster > volumeBytes - dataOffset)
+        {
+            std::cout << "Cluster outside volume.\n";
+            return;
+        }
+
+        ++clusterCount;
+
+        std::cout
+            << "\nCluster Number : "
+            << currentCluster
+            << '\n'
+
+            << "Data Offset : 0x"
+            << std::hex
+            << std::uppercase
+            << dataOffset
+            << std::dec
+            << '\n';
+
+        // ----------------------------------------------------
+        // 7. FATエントリの位置を計算する
+        // ----------------------------------------------------
+
+        // exFATのFATエントリは1個4バイト
+        //
+        // FATEntryOffset =
+        // FATStartOffset + ClusterNumber * 4
+        //
+        uint64_t entryOffset =
+            static_cast<uint64_t>(currentCluster) * 4;
+
+        if (entryOffset > fatLengthBytes ||
+            fatLengthBytes - entryOffset < 4)
+        {
+            std::cout << "FAT entry outside FAT region.\n";
+            return;
+        }
+
+        uint64_t fatEntryPosition =
+            fatOffset + entryOffset;
+
+        // ----------------------------------------------------
+        // 8. FATエントリを読み込む
+        // ----------------------------------------------------
+
+        // FATエントリを含むセクタの先頭位置
+        uint64_t sectorStart =
+            (fatEntryPosition / bytesPerSector)
+            * bytesPerSector;
+
+        // セクタ内のFATエントリ位置
+        size_t offsetInSector =
+            static_cast<size_t>(
+                fatEntryPosition - sectorStart);
+
+        // Windowsのボリューム直接読み込みを考慮し、
+        // 1セクタ全体を読み込む
+        std::vector<uint8_t> sectorBuffer(
+            static_cast<size_t>(bytesPerSector)
+        );
+
+        file.clear();
+
+        file.seekg(
+            static_cast<std::streamoff>(sectorStart),
+            std::ios::beg
+        );
+
+        if (!file)
+        {
+            std::cout << "FAT seek failed.\n";
+            return;
+        }
+
+        file.read(
+            reinterpret_cast<char*>(sectorBuffer.data()),
+            static_cast<std::streamsize>(sectorBuffer.size())
+        );
+
+        if (!file)
+        {
+            std::cout << "FAT read failed.\n";
+            return;
+        }
+
+        // ----------------------------------------------------
+        // 9. 次のクラスタ番号を取得する
+        // ----------------------------------------------------
+
+        // FATエントリはリトルエンディアンの32ビット値
+        uint32_t nextCluster =
+            static_cast<uint32_t>(
+                sectorBuffer[offsetInSector]) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 1]) << 8) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 2]) << 16) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 3]) << 24);
+
+        std::cout
+            << "FAT[" << currentCluster << "] = 0x"
+            << std::hex
+            << std::uppercase
+            << nextCluster
+            << std::dec
+            << '\n';
+
+        // ----------------------------------------------------
+        // 10. EOCを判定する
+        // ----------------------------------------------------
+
+        // exFATのEOCは0xFFFFFFFF
+        if (nextCluster == 0xFFFFFFFF)
+        {
+            std::cout << "\nEnd of chain.\n";
+            break;
+        }
+
+        // 空きクラスタ
+        if (nextCluster == 0x00000000)
+        {
+            std::cout
+                << "Free cluster encountered.\n";
+            return;
+        }
+
+        // 不正クラスタ番号
+        if (nextCluster < 2 ||
+            static_cast<uint64_t>(nextCluster) >=
+            maxClusterExclusive)
+        {
+            std::cout
+                << "Invalid next cluster.\n";
+            return;
+        }
+
+        // 次のクラスタへ進む
+        currentCluster = nextCluster;
+    }
+
+    // --------------------------------------------------------
+    // 11. 取得結果を表示する
+    // --------------------------------------------------------
+
+    std::cout
+        << "\nTotal Root Directory Clusters : "
+        << clusterCount
+        << '\n';
+
+    // 表示形式を元に戻す
+    std::cout
+        << std::dec
+        << std::nouppercase
+        << std::setfill(' ');
+}
+
+
+// ============================================================
+// STEP 6-2
+// exFAT Root Directoryの複数クラスタ読み込み
+//
+// 1. Boot Sectorを読み込む
+// 2. Root Directoryの開始クラスタを取得
+// 3. クラスタデータを読み込む
+// 4. FATエントリから次のクラスタを取得
+// 5. EOCまで繰り返す
+// 6. 全クラスタのデータをbufferに格納
+//
+// 成功 : true
+// 失敗 : false
+// ============================================================
+
+bool ReadExFatRootDirectoryClusters(
+    std::vector<uint8_t>& buffer,
+    std::vector<uint32_t>& clusterChain)
+{
+    // 呼び出し元に古いデータを残さない
+    buffer.clear();
+    clusterChain.clear();
+
+    // --------------------------------------------------------
+    // 1. ボリュームを開く
+    // --------------------------------------------------------
+
+    std::ifstream file(
+        R"(\\.\D:)",
+        std::ios::in | std::ios::binary
+    );
+
+    if (!file.is_open())
+    {
+        std::cout << "Drive open failed.\n";
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 2. Boot Sectorを読み込む
+    // --------------------------------------------------------
+
+    exFATBootSector boot{};
+
+    file.seekg(0, std::ios::beg);
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot)
+    );
+
+    if (!file)
+    {
+        std::cout << "Boot Sector read failed.\n";
+        return false;
+    }
+
+    // exFAT識別文字列とBoot Sector署名を確認する
+    if (std::memcmp(
+        boot.fileSystemName,
+        "EXFAT   ",
+        8) != 0 ||
+        boot.bootSectorSignature != 0xAA55)
+    {
+        std::cout << "Invalid exFAT Boot Sector.\n";
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 3. パラメータの妥当性確認
+    // --------------------------------------------------------
+
+    if (boot.bytesPerSectorShift < 9 ||
+        boot.bytesPerSectorShift > 12 ||
+        boot.sectorsPerClusterShift >
+        25 - boot.bytesPerSectorShift ||
+        boot.clusterCount == 0)
+    {
+        std::cout << "Invalid exFAT parameters.\n";
+        return false;
+    }
+
+    // セクタサイズ
+    uint64_t bytesPerSector =
+        1ULL << boot.bytesPerSectorShift;
+
+    // クラスタサイズ
+    uint64_t bytesPerCluster =
+        bytesPerSector *
+        (1ULL << boot.sectorsPerClusterShift);
+
+    // Cluster Heapの開始バイト位置
+    uint64_t clusterHeapOffset =
+        static_cast<uint64_t>(boot.clusterHeapOffset)
+        * bytesPerSector;
+
+    // FATの開始バイト位置
+    uint64_t fatOffset =
+        static_cast<uint64_t>(boot.fatOffset)
+        * bytesPerSector;
+
+    // FAT領域のサイズ
+    uint64_t fatLengthBytes =
+        static_cast<uint64_t>(boot.fatLength)
+        * bytesPerSector;
+
+    // ボリューム全体のバイト数
+    uint64_t volumeBytes =
+        boot.volumeLength * bytesPerSector;
+
+    // 有効クラスタ番号の上限（この値は含まない）
+    uint64_t maxClusterExclusive =
+        static_cast<uint64_t>(boot.clusterCount) + 2;
+
+    // FAT領域の範囲を確認
+    if (fatOffset >= volumeBytes ||
+        fatLengthBytes > volumeBytes - fatOffset ||
+        fatLengthBytes < maxClusterExclusive * 4)
+    {
+        std::cout << "Invalid FAT region.\n";
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 4. Root Directory開始クラスタ
+    // --------------------------------------------------------
+
+    uint32_t currentCluster =
+        boot.firstClusterOfRootDirectory;
+
+    if (currentCluster < 2 ||
+        static_cast<uint64_t>(currentCluster) >=
+        maxClusterExclusive)
+    {
+        std::cout << "Invalid root cluster.\n";
+        return false;
+    }
+
+    // 循環検出用
+    std::unordered_set<uint32_t> visitedClusters;
+
+    // FATエントリ読み込み用のセクタバッファ
+    std::vector<uint8_t> sectorBuffer(
+        static_cast<size_t>(bytesPerSector)
+    );
+
+    // --------------------------------------------------------
+    // 5. クラスタチェーンをたどる
+    // --------------------------------------------------------
+
+    while (true)
+    {
+        // クラスタ番号の範囲を確認
+        if (currentCluster < 2 ||
+            static_cast<uint64_t>(currentCluster) >=
+            maxClusterExclusive)
+        {
+            std::cout << "Invalid cluster number.\n";
+            return false;
+        }
+
+        // 同じクラスタを再訪問した場合は循環
+        if (!visitedClusters.insert(currentCluster).second)
+        {
+            std::cout << "FAT chain loop detected.\n";
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // 6. クラスタデータの開始位置
+        // ----------------------------------------------------
+
+        // クラスタ2がCluster Heapの先頭
+        //
+        // DataOffset =
+        // ClusterHeapOffset +
+        // (ClusterNumber - 2) * BytesPerCluster
+        //
+        uint64_t dataOffset =
+            clusterHeapOffset +
+            (static_cast<uint64_t>(currentCluster) - 2)
+            * bytesPerCluster;
+
+        // 読み込み範囲がボリューム内か確認
+        if (dataOffset >= volumeBytes ||
+            bytesPerCluster > volumeBytes - dataOffset)
+        {
+            std::cout << "Cluster outside volume.\n";
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // 7. クラスタデータを読み込む
+        // ----------------------------------------------------
+
+        std::vector<uint8_t> clusterBuffer(
+            static_cast<size_t>(bytesPerCluster)
+        );
+
+        file.clear();
+
+        file.seekg(
+            static_cast<std::streamoff>(dataOffset),
+            std::ios::beg
+        );
+
+        if (!file)
+        {
+            std::cout << "Cluster seek failed.\n";
+            return false;
+        }
+
+        file.read(
+            reinterpret_cast<char*>(clusterBuffer.data()),
+            static_cast<std::streamsize>(clusterBuffer.size())
+        );
+
+        if (!file)
+        {
+            std::cout << "Cluster read failed.\n";
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // 8. 読み込んだクラスタを連結する
+        // ----------------------------------------------------
+
+        // Root Directory全体を1つの連続バッファに格納する
+        buffer.insert(
+            buffer.end(),
+            clusterBuffer.begin(),
+            clusterBuffer.end()
+        );
+
+        // 実際に読み込んだクラスタ番号を保存する
+        clusterChain.push_back(currentCluster);
+
+        // ----------------------------------------------------
+        // 9. FATエントリの位置を計算する
+        // ----------------------------------------------------
+
+        // FATエントリは1クラスタにつき4バイト
+        uint64_t entryOffset =
+            static_cast<uint64_t>(currentCluster) * 4;
+
+        if (entryOffset > fatLengthBytes ||
+            fatLengthBytes - entryOffset < 4)
+        {
+            std::cout << "FAT entry outside FAT region.\n";
+            return false;
+        }
+
+        uint64_t fatEntryPosition =
+            fatOffset + entryOffset;
+
+        // FATエントリを含むセクタの先頭
+        uint64_t sectorStart =
+            (fatEntryPosition / bytesPerSector)
+            * bytesPerSector;
+
+        // セクタ内のFATエントリ位置
+        size_t offsetInSector =
+            static_cast<size_t>(
+                fatEntryPosition - sectorStart);
+
+        // ----------------------------------------------------
+        // 10. FATエントリを読み込む
+        // ----------------------------------------------------
+
+        file.clear();
+
+        file.seekg(
+            static_cast<std::streamoff>(sectorStart),
+            std::ios::beg
+        );
+
+        if (!file)
+        {
+            std::cout << "FAT seek failed.\n";
+            return false;
+        }
+
+        file.read(
+            reinterpret_cast<char*>(sectorBuffer.data()),
+            static_cast<std::streamsize>(sectorBuffer.size())
+        );
+
+        if (!file)
+        {
+            std::cout << "FAT read failed.\n";
+            return false;
+        }
+
+        // ----------------------------------------------------
+        // 11. 次のクラスタ番号を取得
+        // ----------------------------------------------------
+
+        uint32_t nextCluster =
+            static_cast<uint32_t>(
+                sectorBuffer[offsetInSector]) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 1]) << 8) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 2]) << 16) |
+            (static_cast<uint32_t>(
+                sectorBuffer[offsetInSector + 3]) << 24);
+
+        // ----------------------------------------------------
+        // 12. EOCを判定
+        // ----------------------------------------------------
+
+        if (nextCluster == 0xFFFFFFFF)
+        {
+            break;
+        }
+
+        // 空きクラスタ
+        if (nextCluster == 0x00000000)
+        {
+            std::cout << "Free cluster encountered.\n";
+            return false;
+        }
+
+        // 不正クラスタ
+        if (nextCluster < 2 ||
+            static_cast<uint64_t>(nextCluster) >=
+            maxClusterExclusive)
+        {
+            std::cout << "Invalid next cluster.\n";
+            return false;
+        }
+
+        // 次のクラスタへ進む
+        currentCluster = nextCluster;
+    }
+
+    return true;
+}
+
+// ============================================================
+// STEP 6-2
+// Root Directory複数クラスタ読み込みの動作確認
+// ============================================================
+
+void ShowExFatRootDirectoryClusters()
+{
+    std::cout
+        << "\n===== exFAT ROOT DIRECTORY CLUSTER READ =====\n";
+
+    std::vector<uint8_t> buffer;
+    std::vector<uint32_t> clusterChain;
+
+    // Root Directory全体を読み込む
+    if (!ReadExFatRootDirectoryClusters(
+        buffer,
+        clusterChain))
+    {
+        std::cout
+            << "Root Directory cluster read failed.\n";
+        return;
+    }
+
+    // 読み込んだクラスタ数
+    std::cout
+        << "Total Clusters : "
+        << clusterChain.size()
+        << '\n';
+
+    // 読み込んだ総バイト数
+    std::cout
+        << "Total Bytes : "
+        << buffer.size()
+        << '\n';
+
+    // 読み込んだクラスタ番号を表示
+    std::cout
+        << "\nCluster Chain : ";
+
+    for (size_t i = 0; i < clusterChain.size(); ++i)
+    {
+        std::cout << clusterChain[i];
+
+        if (i + 1 < clusterChain.size())
+        {
+            std::cout << " -> ";
+        }
+    }
+
+    std::cout << "\n";
+
+    // 先頭32バイトを表示する
+    std::cout
+        << "\nFirst 32 Bytes :\n";
+
+    size_t bytesToDump =
+        std::min<size_t>(32, buffer.size());
+
+    for (size_t i = 0; i < bytesToDump; ++i)
+    {
+        if (i % 16 == 0)
+        {
+            std::cout << '\n';
+        }
+
+        std::cout
+            << std::hex
+            << std::uppercase
+            << std::setw(2)
+            << std::setfill('0')
+            << static_cast<unsigned>(buffer[i])
+            << ' ';
+    }
+
+    std::cout
+        << std::dec
+        << std::nouppercase
+        << std::setfill(' ')
+        << "\n\nRoot Directory read completed.\n";
 }

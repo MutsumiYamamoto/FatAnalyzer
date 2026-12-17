@@ -15,7 +15,8 @@
 #include "ExFatReadRootDirectory.h"
 #include "ExFatDirectory.h"
 #include "ExFatReadFileData.h"
-
+#include "ExFatReadDirectoryClusters.h"
+#include "ExFatSubDirectory.h"
 
 // Main function to read the FAT32 boot sector and directory entries
 int main()
@@ -92,6 +93,9 @@ int main()
 				<< "15. SHOW FILE DIRECTORY ENTRIES\n"
 				<< "16. SHOW STREAM EXTENSION ENTRIES\n"
 				<< "17. SHOW FILE NAME ENTRIES\n"
+				<< "18. READ ROOT DIRECTORY CLUSTERS\n" 
+				<< "19. READ SUBDIRECTORY CLUSTERS\n"
+				<< "20. SHOW SUBDIRECTORY ENTRIES\n" 
 				<< "0. Exit\n"
 				<< "Select an option: ";
 		}
@@ -281,15 +285,29 @@ int main()
 			}
 			break;
 
-		case 4:
-			if (fsType == FileSystemType::FAT32)
+		case 18:
+			if (fsType == FileSystemType::exFAT)
 			{
-				ReadRootDirectory(true);
+				// STEP 6-2
+				// Root Directoryの複数クラスタ読み込み
+				ShowExFatRootDirectoryClusters();
 			}
 			else
 			{
-				std::cout
-					<< "exFAT function is not implemented yet.\n";
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+		case 4:
+			if (fsType == FileSystemType::FAT32)
+			{
+				// FAT32 Root Directoryのクラスタチェーン表示
+				ReadRootDirectory(true);
+			}
+			else if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT Root Directoryのクラスタチェーン表示
+				ShowExFatRootDirectoryClusterChain();
 			}
 			break;
 
@@ -306,30 +324,32 @@ int main()
 			}
 			break;
 
-#if 0			if (fsType == FileSystemType::FAT32)
+		case 19:
+			if (fsType == FileSystemType::exFAT)
 			{
-				//FAT32解析
-				switch (choice)
-				{
-				case 4:
-					ReadRootDirectory(true);
-					break;
-				case 7:
-					ShowDumpFileData();
-					break;
-
-				default:
-					std::cout << "Invalid option. Please try again." << std::endl;
-					break;
-				}
+				// STEP 7-1
+				ShowExFatSubDirectoryClusters();
 			}
-			else {
-				std::cout
-					<< "exFAT function is not implemented yet."
-					<< std::endl;
+			else
+			{
+				std::cout << "Invalid option.\n";
 			}
-#endif
 			break;
+
+		case 20:
+			if (fsType == FileSystemType::exFAT)
+			{
+				// STEP 7-2
+				ShowExFatSubDirectoryEntries();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
+
+
+
 
 		default:
 			std::cout

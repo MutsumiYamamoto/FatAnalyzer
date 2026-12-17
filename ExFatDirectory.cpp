@@ -14,6 +14,8 @@
 #include "FatReadBootSector.h"
 #include "ExFatDirectoryEntry.h"
 #include "ExFatDirectory.h"
+#include "ExFatReadRootDirectory.h"
+
 
 // ============================================================
 // UTF-16文字列をUTF-8文字列に変換する
@@ -81,6 +83,66 @@ static std::string ExFatUtf16ToUtf8(
     }
 
     return utf8;
+}
+
+// ============================================================
+// STEP 6-3
+// ディレクトリバッファ内の位置から
+// 実際のボリューム内バイト位置を計算する
+//
+// bufferOffset : 連結バッファ内の位置
+// clusterChain : Root Directoryのクラスタ番号一覧
+// bytesPerCluster : 1クラスタのバイト数
+// clusterHeapOffset : Cluster Heapの開始バイト位置
+// ============================================================
+
+static uint64_t GetExFatDirectoryEntryOffset(
+    size_t bufferOffset,
+    const std::vector<uint32_t>& clusterChain,
+    uint64_t bytesPerCluster,
+    uint64_t clusterHeapOffset)
+{
+    // ゼロ除算を防止する
+    if (bytesPerCluster == 0)
+    {
+        return UINT64_MAX;
+    }
+
+    // バッファ内の何番目のクラスタかを計算
+    size_t clusterIndex =
+        static_cast<size_t>(
+            bufferOffset / bytesPerCluster
+            );
+
+    // クラスタ内の相対位置
+    uint64_t offsetInCluster =
+        bufferOffset % bytesPerCluster;
+
+    // 範囲外アクセスを防止する
+    if (bytesPerCluster == 0 ||
+        clusterIndex >= clusterChain.size())
+    {
+        return UINT64_MAX;
+    }
+
+    // 実際のクラスタ番号を取得する
+    uint32_t clusterNumber =
+        clusterChain[clusterIndex];
+
+    // クラスタ2がCluster Heapの先頭に対応する
+    //
+    // PhysicalOffset =
+    // ClusterHeapOffset +
+    // (ClusterNumber - 2) * BytesPerCluster +
+    // OffsetInCluster
+    //
+    uint64_t physicalOffset =
+        clusterHeapOffset +
+        (static_cast<uint64_t>(clusterNumber) - 2)
+        * bytesPerCluster +
+        offsetInCluster;
+
+    return physicalOffset;
 }
 
 // ============================================================
@@ -203,34 +265,32 @@ void ShowExFatFileDirectoryEntries()
     }
 
     // --------------------------------------------------------
-    // 5. Root Directoryの先頭1クラスタを読み込む
+    // 5. Root Directoryの全クラスタを読み込む
+    // STEP 6-5
     // --------------------------------------------------------
 
-    std::vector<uint8_t> directoryBuffer(
-        static_cast<size_t>(bytesPerCluster)
-    );
+    // Root Directory全体のデータを格納する
+    std::vector<uint8_t> directoryBuffer;
 
-    file.clear();
+    // Root Directoryを構成するクラスタ番号を格納する
+    std::vector<uint32_t> clusterChain;
 
-    file.seekg(
-        static_cast<std::streamoff>(rootDirectoryOffset),
-        std::ios::beg
-    );
-
-    if (!file)
+    // STEP 6-2で作成した共通読み込み関数を使用する
+    if (!ReadExFatRootDirectoryClusters(
+        directoryBuffer,
+        clusterChain))
     {
-        std::cout << "Root Directory seek failed.\n";
+        std::cout
+            << "Root Directory read failed.\n";
         return;
     }
 
-    file.read(
-        reinterpret_cast<char*>(directoryBuffer.data()),
-        static_cast<std::streamsize>(directoryBuffer.size())
-    );
-
-    if (!file)
+    // 読み込み結果を確認する
+    if (directoryBuffer.empty() ||
+        clusterChain.empty())
     {
-        std::cout << "Root Directory read failed.\n";
+        std::cout
+            << "Root Directory is empty.\n";
         return;
     }
 
@@ -298,19 +358,43 @@ void ShowExFatFileDirectoryEntries()
         // ----------------------------------------------------
         // 9. 解析結果を表示する
         // ----------------------------------------------------
+        // ----------------------------------------------------
+        // Root Directory内の相対位置から
+        // 実際のボリューム内バイト位置を計算する
+        // ----------------------------------------------------
+
+        uint64_t entryOffset =
+            GetExFatDirectoryEntryOffset(
+                offset,
+                clusterChain,
+                bytesPerCluster,
+                clusterHeapOffset
+            );
+
+        // オフセット計算に失敗した場合
+        if (entryOffset == UINT64_MAX)
+        {
+            std::cout
+                << "Invalid File Name Entry offset.\n";
+            return;
+        }
 
         std::cout
             << "\n----------------------------------------\n";
 
         std::cout
-            << "Entry Offset       : 0x"
+            << "Entry Offset : 0x"
             << std::hex
             << std::uppercase
-            << rootDirectoryOffset + offset
+            << entryOffset
+            << std::dec
             << '\n'
 
-            << "Entry Type         : 0x"
+            << "Entry Type : 0x"
+            << std::hex
+            << std::uppercase
             << static_cast<unsigned>(entry.entryType)
+            << std::dec
             << '\n'
 
             << "Secondary Count    : "
@@ -496,31 +580,33 @@ void ShowExFatStreamExtensionEntries()
     // 5. Root Directoryの先頭1クラスタを読み込む
     // --------------------------------------------------------
 
-    std::vector<uint8_t> directoryBuffer(
-        static_cast<size_t>(bytesPerCluster)
-    );
+    // --------------------------------------------------------
+    // STEP 6-4
+    // Root Directoryの全クラスタを読み込む
+    // --------------------------------------------------------
 
-    file.clear();
+    // ディレクトリデータ格納用バッファ
+    std::vector<uint8_t> directoryBuffer;
 
-    file.seekg(
-        static_cast<std::streamoff>(rootDirectoryOffset),
-        std::ios::beg
-    );
+    // Root Directoryのクラスタチェーン
+    std::vector<uint32_t> clusterChain;
 
-    if (!file)
+    // STEP 6-2で実装した共通読み込み関数を使用する
+    if (!ReadExFatRootDirectoryClusters(
+        directoryBuffer,
+        clusterChain))
     {
-        std::cout << "Root Directory seek failed.\n";
+        std::cout
+            << "Root Directory read failed.\n";
         return;
     }
 
-    file.read(
-        reinterpret_cast<char*>(directoryBuffer.data()),
-        static_cast<std::streamsize>(directoryBuffer.size())
-    );
-
-    if (!file)
+    // 読み込み結果を確認する
+    if (directoryBuffer.empty() ||
+        clusterChain.empty())
     {
-        std::cout << "Root Directory read failed.\n";
+        std::cout
+            << "Root Directory is empty.\n";
         return;
     }
 
@@ -607,15 +693,31 @@ void ShowExFatStreamExtensionEntries()
         // ----------------------------------------------------
         // 10. 解析結果を表示する
         // ----------------------------------------------------
+        // Stream Extension Entryの物理オフセットを計算する
+        uint64_t entryOffset =
+            GetExFatDirectoryEntryOffset(
+                offset,
+                clusterChain,
+                bytesPerCluster,
+                clusterHeapOffset
+            );
+
+        // オフセット計算に失敗した場合
+        if (entryOffset == UINT64_MAX)
+        {
+            std::cout
+                << "Invalid Stream Extension Entry offset.\n";
+            return;
+        }
 
         std::cout
             << "\n----------------------------------------\n";
 
         std::cout
-            << "Entry Offset          : 0x"
+            << "Entry Offset : 0x"
             << std::hex
             << std::uppercase
-            << rootDirectoryOffset + offset
+            << entryOffset
             << '\n'
 
             << "Entry Type            : 0x"
@@ -813,37 +915,34 @@ void ShowExFatFileNameEntries()
     }
 
     // --------------------------------------------------------
-    // 5. Root Directoryの先頭1クラスタを読み込む
+    // 5. Root Directoryの全クラスタを読み込む
+    // STEP 6-5
     // --------------------------------------------------------
 
-    std::vector<uint8_t> directoryBuffer(
-        static_cast<size_t>(bytesPerCluster)
-    );
+    // Root Directory全体のデータを格納する
+    std::vector<uint8_t> directoryBuffer;
 
-    file.clear();
+    // Root Directoryを構成するクラスタ番号を格納する
+    std::vector<uint32_t> clusterChain;
 
-    file.seekg(
-        static_cast<std::streamoff>(rootDirectoryOffset),
-        std::ios::beg
-    );
-
-    if (!file)
+    // STEP 6-2で実装した共通読み込み関数を使用する
+    if (!ReadExFatRootDirectoryClusters(
+        directoryBuffer,
+        clusterChain))
     {
-        std::cout << "Root Directory seek failed.\n";
+        std::cout
+            << "Root Directory read failed.\n";
         return;
     }
 
-    file.read(
-        reinterpret_cast<char*>(directoryBuffer.data()),
-        static_cast<std::streamsize>(directoryBuffer.size())
-    );
-
-    if (!file)
+    // 読み込み結果を確認する
+    if (directoryBuffer.empty() ||
+        clusterChain.empty())
     {
-        std::cout << "Root Directory read failed.\n";
+        std::cout
+            << "Root Directory is empty.\n";
         return;
     }
-
     // --------------------------------------------------------
     // 6. File Directory Entry（0x85）を検索する
     // --------------------------------------------------------
@@ -890,12 +989,33 @@ void ShowExFatFileNameEntries()
         if (secondaryCount == 0 ||
             secondaryCount >= remainingEntries)
         {
+            // エラーが発生したエントリの物理位置を計算
+            uint64_t errorOffset =
+                GetExFatDirectoryEntryOffset(
+                    offset,
+                    clusterChain,
+                    bytesPerCluster,
+                    clusterHeapOffset
+                );
+
             std::cout
-                << "Invalid secondary count at offset 0x"
-                << std::hex
-                << rootDirectoryOffset + offset
-                << std::dec
-                << '\n';
+                << "Invalid secondary count at offset ";
+
+            if (errorOffset == UINT64_MAX)
+            {
+                std::cout << "(unknown)\n";
+            }
+            else
+            {
+                std::cout
+                    << "0x"
+                    << std::hex
+                    << std::uppercase
+                    << errorOffset
+                    << std::dec
+                    << '\n';
+            }
+
             break;
         }
 
@@ -993,6 +1113,26 @@ void ShowExFatFileNameEntries()
         bool noFatChain =
             (streamEntry.generalSecondaryFlags & 0x02) != 0;
 
+        // --------------------------------------------------------
+        // Root Directory内の相対位置から
+        // 実際のボリューム内バイト位置を計算する
+        // --------------------------------------------------------
+
+        uint64_t entryOffset =
+            GetExFatDirectoryEntryOffset(
+                offset,
+                clusterChain,
+                bytesPerCluster,
+                clusterHeapOffset
+            );
+
+        if (entryOffset == UINT64_MAX)
+        {
+            std::cout
+                << "Invalid File Directory Entry offset.\n";
+            return;
+        }
+
         std::cout
             << "\n----------------------------------------\n";
 
@@ -1000,7 +1140,7 @@ void ShowExFatFileNameEntries()
             << "Entry Offset : 0x"
             << std::hex
             << std::uppercase
-            << rootDirectoryOffset + offset
+            << entryOffset
             << std::dec
             << '\n'
 

@@ -141,9 +141,11 @@
   <ItemGroup>
     <ClCompile Include="ExFatDirectory.cpp" />
     <ClCompile Include="ExFatReadBootSector.cpp" />
+    <ClCompile Include="ExFatReadDirectoryClusters.cpp" />
     <ClCompile Include="ExFatReadFatEntry.cpp" />
     <ClCompile Include="ExFatReadFileData.cpp" />
     <ClCompile Include="ExFatReadRootDirectory.cpp" />
+    <ClCompile Include="ExFatSubDirectory.cpp" />
     <ClCompile Include="FatReadDirectoryEntry.cpp" />
     <ClCompile Include="FatDumpTools.cpp" />
     <ClCompile Include="FatReadBootSector.cpp" />
@@ -157,9 +159,11 @@
     <ClInclude Include="ExFatDirectory.h" />
     <ClInclude Include="ExFatDirectoryEntry.h" />
     <ClInclude Include="ExFatReadBootSector.h" />
+    <ClInclude Include="ExFatReadDirectoryClusters.h" />
     <ClInclude Include="ExFatReadFatEntry.h" />
     <ClInclude Include="ExFatReadFileData.h" />
     <ClInclude Include="ExFatReadRootDirectory.h" />
+    <ClInclude Include="ExFatSubDirectory.h" />
     <ClInclude Include="FatDumpTools.h" />
     <ClInclude Include="FatReadBootSector.h" />
     <ClInclude Include="FatReadDirectory.h" />

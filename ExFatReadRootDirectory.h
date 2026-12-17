@@ -17,3 +17,25 @@ void ShowExFatClusterAllocation();
 
 // exFAT Allocation Bitmapの使用・未使用クラスタ数を集計する
 void ShowExFatAllocationSummary();
+
+// exFAT Root DirectoryのFATクラスタチェーンを表示する
+void ShowExFatRootDirectoryClusterChain();
+
+// ============================================================
+// STEP 6-2
+// Root Directoryの複数クラスタ読み込み
+// ============================================================
+
+#include <vector>
+#include <cstdint>
+
+// Root DirectoryのFATチェーンをたどり、
+// 全クラスタのデータをbufferへ格納する。
+// 成功した場合true、失敗した場合falseを返す。
+bool ReadExFatRootDirectoryClusters(
+    std::vector<uint8_t>& buffer,
+    std::vector<uint32_t>& clusterChain
+);
+
+// STEP 6-2の動作確認用
+void ShowExFatRootDirectoryClusters();
