@@ -92,4 +92,3 @@ struct exFATBootSector
 #pragma pack(pop)
 
 static_assert(sizeof(exFATBootSector) == 512, "exFAT boot sector must be 512 bytes");
-

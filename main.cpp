@@ -1,4 +1,3 @@
-
 //#include <windows.h>
 #include <fstream>
 #include <iostream>
@@ -15,6 +14,7 @@
 #include "ExFatReadFatEntry.h"
 #include "ExFatReadRootDirectory.h"
 #include "ExFatDirectory.h"
+#include "ExFatReadFileData.h"
 
 
 // Main function to read the FAT32 boot sector and directory entries
@@ -81,7 +81,7 @@ int main()
 				<< "4. Read Root Directory with cluster chain (Not implemented)\n"
 				<< "5. DUMP FAT RAW\n"
 				<< "6. DUMP FAT ENTRIES\n"
-				<< "7. DUMP FILE DATA (Not implemented)\n"
+				<< "7. DUMP FILE DATA\n"
 				<< "8. SHOW ALLOCATION BITMAP (Not implemented)\n"
 				<< "9. SHOW FAT CLUSTER CHAIN\n"
 				<< "10. DUMP ROOT DIRECTORY RAW\n"
@@ -282,10 +282,31 @@ int main()
 			break;
 
 		case 4:
-		case 7:
-
-
 			if (fsType == FileSystemType::FAT32)
+			{
+				ReadRootDirectory(true);
+			}
+			else
+			{
+				std::cout
+					<< "exFAT function is not implemented yet.\n";
+			}
+			break;
+
+		case 7:
+			if (fsType == FileSystemType::FAT32)
+			{
+				// FAT32ファイル本体のダンプ
+				ShowDumpFileData();
+			}
+			else if (fsType == FileSystemType::exFAT)
+			{
+				// exFATファイル本体のダンプ
+				ShowExFatDumpFileData();
+			}
+			break;
+
+#if 0			if (fsType == FileSystemType::FAT32)
 			{
 				//FAT32解析
 				switch (choice)
@@ -307,6 +328,7 @@ int main()
 					<< "exFAT function is not implemented yet."
 					<< std::endl;
 			}
+#endif
 			break;
 
 		default:

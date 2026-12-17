@@ -142,6 +142,7 @@
     <ClCompile Include="ExFatDirectory.cpp" />
     <ClCompile Include="ExFatReadBootSector.cpp" />
     <ClCompile Include="ExFatReadFatEntry.cpp" />
+    <ClCompile Include="ExFatReadFileData.cpp" />
     <ClCompile Include="ExFatReadRootDirectory.cpp" />
     <ClCompile Include="FatReadDirectoryEntry.cpp" />
     <ClCompile Include="FatDumpTools.cpp" />
@@ -157,6 +158,7 @@
     <ClInclude Include="ExFatDirectoryEntry.h" />
     <ClInclude Include="ExFatReadBootSector.h" />
     <ClInclude Include="ExFatReadFatEntry.h" />
+    <ClInclude Include="ExFatReadFileData.h" />
     <ClInclude Include="ExFatReadRootDirectory.h" />
     <ClInclude Include="FatDumpTools.h" />
     <ClInclude Include="FatReadBootSector.h" />

@@ -987,18 +987,24 @@ void ShowExFatFileNameEntries()
             (fileEntry.fileAttributes &
                 EXFAT_ATTR_DIRECTORY) != 0;
 
+        // GeneralSecondaryFlagsのビット1を確認する
+        // 1の場合、データは連続クラスタに配置され、
+        // FATチェーンを使用しない
+        bool noFatChain =
+            (streamEntry.generalSecondaryFlags & 0x02) != 0;
+
         std::cout
             << "\n----------------------------------------\n";
 
         std::cout
-            << "Entry Offset    : 0x"
+            << "Entry Offset : 0x"
             << std::hex
             << std::uppercase
             << rootDirectoryOffset + offset
             << std::dec
             << '\n'
 
-            << "Entry Category  : "
+            << "Entry Category : "
             << (isDirectory ? "Directory" : "File")
             << '\n'
 
@@ -1006,12 +1012,32 @@ void ShowExFatFileNameEntries()
             << secondaryCount
             << '\n'
 
-            << "Name Length     : "
+            << "Name Length : "
             << nameLength
             << '\n'
 
-            << "File Name       : "
+            << "File Name : "
             << utf8Name
+            << '\n'
+
+            // ファイルまたはディレクトリの開始クラスタ
+            << "First Cluster : "
+            << streamEntry.firstCluster
+            << '\n'
+
+            // データ領域の長さ（バイト単位）
+            << "Data Length : "
+            << streamEntry.dataLength
+            << '\n'
+
+            // 有効なデータの長さ（バイト単位）
+            << "Valid Data Length : "
+            << streamEntry.validDataLength
+            << '\n'
+
+            // FATチェーンを使用しない場合はYes
+            << "No FAT Chain : "
+            << (noFatChain ? "Yes" : "No")
             << '\n';
 
         if (utf16Name.size() != nameLength)
