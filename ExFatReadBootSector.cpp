@@ -69,10 +69,11 @@ void ReadExFatBootSector()
         return;
     }
 
-    // セクタサイズとクラスタサイズを計算
-    if (boot.bytesPerSectorShift < 9 ||
-        boot.bytesPerSectorShift > 12 ||
+    // セクターサイズとクラスタサイズの設定を検証
+    if (boot.bytesPerSectorShift < 9 ||     //1セクターのバイト数が512より小さい
+        boot.bytesPerSectorShift > 12 ||    //1セクターのバイト数が4096より大きい
         boot.sectorsPerClusterShift > 25 - boot.bytesPerSectorShift)
+            //1クラスタ当たりのセクター数と1セクターのバイト数の合計が25を超える
     {
         std::cout
             << "Invalid sector or cluster size."

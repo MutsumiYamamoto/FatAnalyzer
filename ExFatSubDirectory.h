@@ -13,3 +13,9 @@ void ParseExFatDirectoryEntries(
 
 // メニュー20
 void ShowExFatSubDirectoryEntries();
+
+// STEP 5 : exFATサブディレクトリ再帰解析
+void ParseExFatDirectoryRecursive(
+    uint32_t startCluster,
+    uint64_t dataLength,
+    bool noFatChain);

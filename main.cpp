@@ -1,8 +1,8 @@
 //#include <windows.h>
 #include <fstream>
 #include <iostream>
-
-
+#include <limits>
+#include <cstdint>
 
 #include "FatDumpTools.h"
 #include "FatReadBootSector.h"
@@ -85,17 +85,18 @@ int main()
 				<< "7. DUMP FILE DATA\n"
 				<< "8. SHOW ALLOCATION BITMAP (Not implemented)\n"
 				<< "9. SHOW FAT CLUSTER CHAIN\n"
-				<< "10. DUMP ROOT DIRECTORY RAW\n"
+				<< "10. * DUMP ROOT DIRECTORY RAW\n"
 				<< "11. SHOW ALLOCATION BITMAP ENTRY\n"
 				<< "12. DUMP ALLOCATION BITMAP RAW\n"
 				<< "13. SHOW CLUSTER ALLOCATION STATUS\n"
 				<< "14. SHOW ALLOCATION SUMMARY\n"
-				<< "15. SHOW FILE DIRECTORY ENTRIES\n"
-				<< "16. SHOW STREAM EXTENSION ENTRIES\n"
+				<< "15. ** SHOW FILE DIRECTORY ENTRIES\n"
+				<< "16. ** SHOW STREAM EXTENSION ENTRIES\n"
 				<< "17. SHOW FILE NAME ENTRIES\n"
-				<< "18. READ ROOT DIRECTORY CLUSTERS\n" 
+				<< "18. * READ ROOT DIRECTORY CLUSTERS\n" 
 				<< "19. READ SUBDIRECTORY CLUSTERS\n"
-				<< "20. SHOW SUBDIRECTORY ENTRIES\n" 
+				<< "20. ** SHOW SUBDIRECTORY ENTRIES\n" 
+				<< "21. ** SHOW DIRECTORY TREE (RECURSIVE)\n"
 				<< "0. Exit\n"
 				<< "Select an option: ";
 		}
@@ -181,6 +182,7 @@ int main()
 		case 9:
 			if (fsType == FileSystemType::exFAT)
 			{
+				//exFat クラスタチェーンを表示
 				ShowExFatClusterChain();
 			}
 			else
@@ -348,7 +350,57 @@ int main()
 			}
 			break;
 
+		case 21:
+			if (fsType == FileSystemType::exFAT)
+			{
+				std::cout
+					<< "\n===== exFAT DIRECTORY TREE =====\n";
 
+				uint32_t startCluster = 0;
+				uint64_t dataLength = 0;
+				int noFatChainInput = 0;
+
+				std::cout << "Input start cluster: ";
+				if (!(std::cin >> startCluster))
+				{
+					std::cout << "Invalid input.\n";
+					std::cin.clear();
+					std::cin.ignore(
+						std::numeric_limits<std::streamsize>::max(), '\n');
+					break;
+				}
+
+				std::cout << "Input data length: ";
+				if (!(std::cin >> dataLength))
+				{
+					std::cout << "Invalid input.\n";
+					std::cin.clear();
+					std::cin.ignore(
+						std::numeric_limits<std::streamsize>::max(), '\n');
+					break;
+				}
+
+				std::cout << "No FAT Chain? (1=Yes, 0=No): ";
+				if (!(std::cin >> noFatChainInput) ||
+					(noFatChainInput != 0 && noFatChainInput != 1))
+				{
+					std::cout << "Invalid input.\n";
+					std::cin.clear();
+					std::cin.ignore(
+						std::numeric_limits<std::streamsize>::max(), '\n');
+					break;
+				}
+
+				ParseExFatDirectoryRecursive(
+					startCluster,
+					dataLength,
+					noFatChainInput == 1);
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
 
 
 		default:
