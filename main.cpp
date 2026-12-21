@@ -17,6 +17,7 @@
 #include "ExFatReadFileData.h"
 #include "ExFatReadDirectoryClusters.h"
 #include "ExFatSubDirectory.h"
+#include "ExFatReadFileByName.h"
 
 // Main function to read the FAT32 boot sector and directory entries
 int main()
@@ -97,6 +98,7 @@ int main()
 				<< "19. READ SUBDIRECTORY CLUSTERS\n"
 				<< "20. ** SHOW SUBDIRECTORY ENTRIES\n" 
 				<< "21. ** SHOW DIRECTORY TREE (RECURSIVE)\n"
+				<< "22. DUMP FILE DATA BY NAME\n" 
 				<< "0. Exit\n"
 				<< "Select an option: ";
 		}
@@ -402,6 +404,20 @@ int main()
 			}
 			break;
 
+			// ============================================================
+			// STEP 7 : ファイル名指定によるexFATファイルDUMP
+			// ============================================================
+
+		case 22:
+			if (fsType == FileSystemType::exFAT)
+			{
+				ShowExFatDumpFileByName();
+			}
+			else
+			{
+				std::cout << "Invalid option.\n";
+			}
+			break;
 
 		default:
 			std::cout
