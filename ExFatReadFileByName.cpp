@@ -1,9 +1,3 @@
-#include "ExFatReadFileByName.h"
-
-#include "FatReadBootSector.h"
-#include "ExFatDirectoryEntry.h"
-#include "ExFatReadDirectoryClusters.h"
-
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +8,17 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+
+#include "ExFatReadFileByName.h"
+
+#include "FatReadBootSector.h"
+#include "ExFatDirectoryEntry.h"
+#include "ExFatReadDirectoryClusters.h"
+
+#include "DiskReader.h"
+#include "HexDump.h"
+
+
 
 namespace
 {
@@ -447,58 +452,76 @@ namespace
         return true;
     }
 
-    // --------------------------------------------------------
-    // 指定範囲をHEX・ASCII表示する
-    // --------------------------------------------------------
-    void DumpBytes(
-        const uint8_t* data,
+
+    // ============================================================
+    // STEP 8-2 / 8-3
+    // 共通DiskReader・HexDumpの検証
+    //
+    // 既存のDUMP処理は変更しない。
+    // 同じ物理位置を共通DiskReaderで読み取り、
+    // 既存の結果と比較できるようにする。
+    // ============================================================
+
+    bool VerifyCommonDiskReader(
+        uint64_t physicalOffset,
+        const uint8_t* expectedData,
         size_t size,
-        uint64_t physicalOffset)
+        uint32_t bytesPerSector)
     {
-        for (size_t pos = 0; pos < size; pos += 16)
+        if (expectedData == nullptr || size == 0)
+            return false;
+
+        DiskReader reader;
+
+        if (!reader.Open(
+            DRIVE_PATH,
+            bytesPerSector))
         {
-            size_t count = std::min<size_t>(16, size - pos);
-
             std::cout
-                << std::hex << std::uppercase
-                << std::setw(8) << std::setfill('0')
-                << physicalOffset + pos
-                << " : ";
-
-            for (size_t i = 0; i < 16; ++i)
-            {
-                if (i < count)
-                {
-                    std::cout
-                        << std::setw(2)
-                        << static_cast<unsigned>(data[pos + i])
-                        << ' ';
-                }
-                else
-                {
-                    std::cout << "   ";
-                }
-            }
-
-            std::cout << "|";
-
-            for (size_t i = 0; i < count; ++i)
-            {
-                uint8_t c = data[pos + i];
-
-                std::cout <<
-                    (c >= 0x20 && c <= 0x7E
-                        ? static_cast<char>(c)
-                        : '.');
-            }
-
-            std::cout << "|\n";
+                << "[COMMON] Drive open failed.\n";
+            return false;
         }
 
+        std::vector<uint8_t> buffer(size);
+
+        if (!reader.Read(
+            physicalOffset,
+            buffer.data(),
+            size))
+        {
+            std::cout
+                << "[COMMON] Disk read failed.\n";
+            return false;
+        }
+
+        bool matched =
+            std::memcmp(
+                buffer.data(),
+                expectedData,
+                size) == 0;
+
         std::cout
+            << "[COMMON] Offset=0x"
+            << std::hex << std::uppercase
+            << physicalOffset
             << std::dec
-            << std::nouppercase
-            << std::setfill(' ');
+            << " Size=" << size
+            << " Compare="
+            << (matched ? "MATCH" : "MISMATCH")
+            << '\n';
+
+        if (!matched)
+        {
+            std::cout
+                << "[COMMON] Actual data:\n";
+
+            HexDump::Print(
+                buffer.data(),
+                buffer.size(),
+                physicalOffset);
+        }
+
+        return matched;
     }
 
     // ============================================================
@@ -794,11 +817,32 @@ namespace
                 // 8. 必要な部分だけHEX・ASCII表示する
                 // ------------------------------------------------
 
-                DumpBytes(
+                // ============================================================
+                // STEP 8-3
+                // 共通HexDumpクラスを使用してHEX・ASCII表示する
+                // ============================================================
+
+                HexDump::Print(
                     sectorBuffer.data() +
                     static_cast<size_t>(sectorOffset),
                     static_cast<size_t>(copyBytes),
                     currentPhysicalOffset);
+
+
+                // ============================================================
+                // STEP 8 : 共通DiskReaderの読み取り結果を検証
+                // ============================================================
+
+                if (initializedBytes == copyBytes)
+                {
+                    VerifyCommonDiskReader(
+                        currentPhysicalOffset,
+                        sectorBuffer.data() +
+                        static_cast<size_t>(sectorOffset),
+                        static_cast<size_t>(copyBytes),
+                        static_cast<uint32_t>(
+                            volume.bytesPerSector));
+                }
 
                 currentPhysicalOffset += copyBytes;
                 logicalOffset += copyBytes;

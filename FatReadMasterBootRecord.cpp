@@ -5,6 +5,7 @@
 #include <iostream>
 
 #include "FatReadMasterBootRecord.h"
+#include "DiskReader.h"
 
 // ============================================================
 // Read 32-bit Little Endian Value
@@ -149,14 +150,25 @@ int ShowMasterBootRecord()
     std::cout
         << "\n===== MASTER BOOT RECORD =====\n";
 
-    // Physical disk
+    // ============================================================
+    // STEP 8-4 : 共通DiskReaderを使用したMBR読み取り
+    //
+    // 既存のMBR解析処理は変更しない。
+    // ============================================================
+
+    // 解析対象の物理ディスク
     const char* drive = R"(\\.\PhysicalDrive1)";
 
-    std::ifstream file(
-        drive,
-        std::ios::binary);
+    // 共通DiskReaderを作成
+    DiskReader reader;
 
-    if (!file)
+    // MBRは先頭512バイト
+    constexpr uint32_t MBR_SECTOR_SIZE = 512;
+
+    // 読み取り専用で物理ディスクを開く
+    if (!reader.Open(
+        drive,
+        MBR_SECTOR_SIZE))
     {
         std::cout
             << "Drive open failed."
@@ -165,14 +177,14 @@ int ShowMasterBootRecord()
         return 1;
     }
 
-    // Read MBR
-    uint8_t mbr[512] = {};
+    // MBR格納用バッファ
+    uint8_t mbr[MBR_SECTOR_SIZE] = {};
 
-    file.read(
-        reinterpret_cast<char*>(mbr),
-        sizeof(mbr));
-
-    if (!file)
+    // 物理ディスク先頭から512バイトを読み取る
+    if (!reader.Read(
+        0,
+        mbr,
+        sizeof(mbr)))
     {
         std::cout
             << "MBR read failed."

@@ -9,92 +9,131 @@
 #include <set>
 #include <string>
 
+#include <vector>
+
+#include "DiskReader.h"
+#include "HexDump.h"
+
+
 #include "FatDumpTools.h"
 #include "FatReadBootSector.h"
 #include "FatReadFatEntry.h"
 
 
 
-void DumpFatRaw(
-	std::ifstream& file,
-	uint64_t fatOffset,
-	size_t bytesToDump)
+// ============================================================
+// STEP 8-3 : FAT32 HEX DUMP共通化
+//
+// DiskReader : セクター境界を考慮して読み取る
+// HexDump    : HEX・ASCII表示を共通化する
+//
+// FAT32の既存メニューからの呼び出し形式は維持する。
+// ============================================================
+
+bool DumpFatRaw(
+    std::ifstream& file,
+    uint64_t fatOffset,
+    size_t bytesToDump)
 {
-	std::cout
-		<< "\n===== DUMP FAT RAW ====="
-		<< std::endl;
+    std::cout
+        << "\n===== DUMP FAT RAW =====\n";
 
-	file.clear();
-	file.seekg(fatOffset, std::ios::beg);
-
-	if (!file)
-	{
-		std::cout << "Seek failed." << std::endl;
-		return;
-	}
-
-
-    std::string textBuffer;
-
-	for (size_t i = 0; i < bytesToDump; ++i)
-	{
-		unsigned char c = 0;
-
-		file.read(
-			reinterpret_cast<char*>(&c),
-			1);
-
-		if (!file)
-		{
-			std::cout << "\nRead failed." << std::endl;
-			break;
-		}
-
-		if (i % 16 == 0)
-		{
-            textBuffer.clear();
-
-			printf("%08llX : ",
-				static_cast<unsigned long long>(fatOffset + i));
-		}
-
-		printf("%02X ", c);
-
-        // ASCII表示用文字列を作成
-        if (c >= 0x20 && c <= 0x7E)
-        {
-            textBuffer += static_cast<char>(c);
-        }
-        else
-        {
-            textBuffer += '.';
-        }
-
-		if ((i + 1) % 16 == 0)
-		{
-            printf(": %s\n", textBuffer.c_str());
-
-		}
-
-
-
-	}
-    // 最後の行が16バイト未満の場合
-    if (bytesToDump % 16 != 0 && file)
+    if (bytesToDump == 0)
     {
-        size_t remain = bytesToDump % 16;
+        std::cout << "No data to dump.\n";
+        return false;
+    }
 
-        // HEX表示部分の桁位置を合わせる
-        for (size_t j = remain; j < 16; ++j)
+    // FAT32 Boot Sectorを読み取り、セクターサイズを取得
+    FAT32BootSector boot{};
+
+    file.clear();
+    file.seekg(0, std::ios::beg);
+
+    if (!file)
+    {
+        std::cout << "Boot Sector seek failed.\n";
+        return false;
+    }
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot));
+
+    if (!file)
+    {
+        std::cout << "Boot Sector read failed.\n";
+        return false;
+    }
+
+    uint32_t bytesPerSector = boot.bytesPerSector;
+
+    if (bytesPerSector < 512 ||
+        bytesPerSector > 4096 ||
+        (bytesPerSector &
+            (bytesPerSector - 1)) != 0)
+    {
+        std::cout << "Invalid sector size.\n";
+        return false;
+    }
+
+    // 共通DiskReaderを使用する
+    DiskReader reader;
+
+    if (!reader.Open(
+        R"(\\.\D:)",
+        bytesPerSector))
+    {
+        std::cout
+            << "DiskReader error: "
+            << reader.GetLastError()
+            << '\n';
+
+        return false;
+    }
+
+    // 大量メモリ確保を避けるため4096バイト単位で処理
+    constexpr size_t BUFFER_SIZE = 4096;
+
+    std::vector<uint8_t> buffer(BUFFER_SIZE);
+
+    uint64_t currentOffset = fatOffset;
+    size_t remaining = bytesToDump;
+
+    while (remaining > 0)
+    {
+        size_t chunkSize =
+            (remaining < BUFFER_SIZE)
+            ? remaining
+            : BUFFER_SIZE;
+
+        if (!reader.Read(
+            currentOffset,
+            buffer.data(),
+            chunkSize))
         {
-            printf("   ");
+            std::cout
+                << "DiskReader error: "
+                << reader.GetLastError()
+                << '\n';
+
+            return false;
         }
 
-        printf(": %s\n", textBuffer.c_str());
+        // 共通HEX DUMP
+        HexDump::Print(
+            buffer.data(),
+            chunkSize,
+            currentOffset);
+
+        currentOffset += chunkSize;
+        remaining -= chunkSize;
     }
+
+    std::cout << "\nDump completed.\n";
+
+    return true;
 }
-
-
 
 
 int ShowDumpFatRaw()
@@ -147,12 +186,16 @@ int ShowDumpFatRaw()
 		return 1;
 	}
 
-	DumpFatRaw(
-		file,
-		startAddress,
-		bytes); // Dump the first 32 bytes of the FAT
+    if (!DumpFatRaw(
+        file,
+        startAddress,
+        bytes))
+    {
+        std::cout << "FAT RAW dump failed.\n";
+        return 1;
+    }
 
-	return 0;
+    return 0;
 }
 
 
@@ -362,11 +405,15 @@ int ShowDumpFileData()
             << std::endl;
 
         // Existing RAW dump function
-        DumpFatRaw(file, offset, bytesToDump);
-
-        if (!file)
+        if (!DumpFatRaw(
+            file,
+            offset,
+            bytesToDump))
         {
-            std::cout << "File data read failed." << std::endl;
+            std::cout
+                << "File data read failed."
+                << std::endl;
+
             return 1;
         }
 

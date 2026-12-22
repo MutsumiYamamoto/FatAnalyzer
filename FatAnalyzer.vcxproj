@@ -139,6 +139,8 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="DiskReader.cpp" />
+    <ClCompile Include="DiskReaderTest.cpp" />
     <ClCompile Include="ExFatDirectory.cpp" />
     <ClCompile Include="ExFatReadBootSector.cpp" />
     <ClCompile Include="ExFatReadDirectoryClusters.cpp" />
@@ -152,11 +154,14 @@
     <ClCompile Include="FatReadBootSector.cpp" />
     <ClCompile Include="FatReadDirectory.cpp" />
     <ClCompile Include="FatReadFatEntry.cpp" />
-    <ClCompile Include="FatReadMasterBootRecrd.cpp" />
+    <ClCompile Include="FatReadMasterBootRecord.cpp" />
     <ClCompile Include="FileSystemDetector.cpp" />
+    <ClCompile Include="HexDump.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="DiskReader.h" />
+    <ClInclude Include="DiskReaderTest.h" />
     <ClInclude Include="ExFatDirectory.h" />
     <ClInclude Include="ExFatDirectoryEntry.h" />
     <ClInclude Include="ExFatReadBootSector.h" />
@@ -173,6 +178,7 @@
     <ClInclude Include="FatReadFatEntry.h" />
     <ClInclude Include="FatReadMasterBootRecord.h" />
     <ClInclude Include="FileSystemDetector.h" />
+    <ClInclude Include="HexDump.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

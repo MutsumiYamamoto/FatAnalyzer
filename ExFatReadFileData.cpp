@@ -1,5 +1,6 @@
 #include "ExFatReadFileData.h"
 #include "FatReadBootSector.h"
+#include "HexDump.h"
 
 #include <iostream>
 #include <fstream>
@@ -24,62 +25,6 @@
 // 16進数とASCIIでデータを表示する
 // ------------------------------------------------------------
 
-static void DumpExFatData(
-    const uint8_t* buffer,
-    size_t size,
-    uint64_t offset)
-{
-    constexpr size_t BYTES_PER_LINE = 16;
-
-    for (size_t pos = 0; pos < size; pos += BYTES_PER_LINE)
-    {
-        size_t count =
-            std::min(BYTES_PER_LINE, size - pos);
-
-        std::cout
-            << std::hex
-            << std::uppercase
-            << std::setw(8)
-            << std::setfill('0')
-            << offset + pos
-            << " : ";
-
-        for (size_t i = 0; i < BYTES_PER_LINE; ++i)
-        {
-            if (i < count)
-            {
-                std::cout
-                    << std::setw(2)
-                    << static_cast<unsigned int>(
-                        buffer[pos + i])
-                    << ' ';
-            }
-            else
-            {
-                std::cout << "   ";
-            }
-        }
-
-        std::cout << "|";
-
-        for (size_t i = 0; i < count; ++i)
-        {
-            uint8_t c = buffer[pos + i];
-
-            if (c >= 0x20 && c <= 0x7E)
-                std::cout << static_cast<char>(c);
-            else
-                std::cout << '.';
-        }
-
-        std::cout << "|\n";
-    }
-
-    std::cout
-        << std::dec
-        << std::nouppercase
-        << std::setfill(' ');
-}
 
 // ------------------------------------------------------------
 // FATエントリを読み込む
@@ -377,7 +322,12 @@ void ShowExFatDumpFileData()
                 return;
             }
 
-            DumpExFatData(
+            // ============================================================
+            // STEP 8-7
+            // 共通HexDumpクラスを使用してHEX・ASCII表示する
+            // ============================================================
+
+            HexDump::Print(
                 buffer.data(),
                 chunkSize,
                 currentOffset);

@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <cstdint>
+#include <string>
 
 #include "FatDumpTools.h"
 #include "FatReadBootSector.h"
@@ -18,6 +19,34 @@
 #include "ExFatReadDirectoryClusters.h"
 #include "ExFatSubDirectory.h"
 #include "ExFatReadFileByName.h"
+
+//#include "DiskReaderTest.h"
+
+// ============================================================
+// STEP 8-6 : メニュー選択入力の共通処理
+//
+// 数値以外の入力や入力範囲外を検出する。
+// ============================================================
+
+static bool ReadMenuChoice(int& choice)
+{
+	if (!(std::cin >> choice))
+	{
+		std::cout
+			<< "Invalid menu input.\n";
+
+		std::cin.clear();
+
+		std::cin.ignore(
+			std::numeric_limits<std::streamsize>::max(),
+			'\n');
+
+		return false;
+	}
+
+	return true;
+}
+
 
 // Main function to read the FAT32 boot sector and directory entries
 int main()
@@ -52,6 +81,11 @@ int main()
 
 	file.close();
 
+	// ============================================================
+	// STEP 8-5 : DiskReader異常系テスト（一時的）
+	// ============================================================
+	//	RunDiskReaderErrorTests();
+
 	// ===== 既存のメニュー =====
 
 	while (true)
@@ -80,7 +114,7 @@ int main()
 				<< "1. SHOW MASTER BOOT RECORD\n"
 				<< "2. Read Boot Sector\n"
 				<< "3. SHOW ROOT DIRECTORY OFFSET\n"
-				<< "4. Read Root Directory with cluster chain (Not implemented)\n"
+				<< "4. Read Root Directory with cluster chain\n"
 				<< "5. DUMP FAT RAW\n"
 				<< "6. DUMP FAT ENTRIES\n"
 				<< "7. DUMP FILE DATA\n"
@@ -109,12 +143,19 @@ int main()
 			return 1;
 		}
 
-		int choice;
-		std::cin >> choice;
+		// ============================================================
+		// STEP 8-6 : メニュー選択入力
+		// ============================================================
 
-		// 以下にswitch(choice)を配置
-		switch (choice)
+		int choice = -1;
+
+		if (!ReadMenuChoice(choice))
 		{
+			// 入力エラーの場合はメニューを再表示する
+			continue;
+		}
+
+		switch (choice) {
 		case 0:
 			return 0;
 
@@ -146,6 +187,20 @@ int main()
 			}
 			break;
 
+		case 4:
+			if (fsType == FileSystemType::FAT32)
+			{
+				// FAT32 Root Directoryのクラスタチェーン表示
+				ReadRootDirectory(true);
+			}
+			else if (fsType == FileSystemType::exFAT)
+			{
+				// exFAT Root Directoryのクラスタチェーン表示
+				ShowExFatRootDirectoryClusterChain();
+			}
+			break;
+
+
 		case 5:
 			if (fsType == FileSystemType::FAT32)
 			{
@@ -165,6 +220,19 @@ int main()
 			else if (fsType == FileSystemType::exFAT)
 			{
 				ShowExFatDumpFatEntries();
+			}
+			break;
+
+		case 7:
+			if (fsType == FileSystemType::FAT32)
+			{
+				// FAT32ファイル本体のダンプ
+				ShowDumpFileData();
+			}
+			else if (fsType == FileSystemType::exFAT)
+			{
+				// exFATファイル本体のダンプ
+				ShowExFatDumpFileData();
 			}
 			break;
 
@@ -299,32 +367,6 @@ int main()
 			else
 			{
 				std::cout << "Invalid option.\n";
-			}
-			break;
-
-		case 4:
-			if (fsType == FileSystemType::FAT32)
-			{
-				// FAT32 Root Directoryのクラスタチェーン表示
-				ReadRootDirectory(true);
-			}
-			else if (fsType == FileSystemType::exFAT)
-			{
-				// exFAT Root Directoryのクラスタチェーン表示
-				ShowExFatRootDirectoryClusterChain();
-			}
-			break;
-
-		case 7:
-			if (fsType == FileSystemType::FAT32)
-			{
-				// FAT32ファイル本体のダンプ
-				ShowDumpFileData();
-			}
-			else if (fsType == FileSystemType::exFAT)
-			{
-				// exFATファイル本体のダンプ
-				ShowExFatDumpFileData();
 			}
 			break;
 
