@@ -9,81 +9,16 @@
 #include <string>
 #include <string_view>
 #include <algorithm>
-#include <windows.h>
 
 #include "FatReadBootSector.h"
 #include "ExFatDirectoryEntry.h"
 #include "ExFatDirectory.h"
 #include "ExFatReadRootDirectory.h"
+#include "ExFatString.h"
+#include "ExFatEntryParser.h"
 
 
-// ============================================================
-// UTF-16文字列をUTF-8文字列に変換する
-//
-// Windows APIのWideCharToMultiByte()を使用する。
-// 日本語を含むファイル名の表示に対応する。
-// ============================================================
 
-static std::string ExFatUtf16ToUtf8(
-    const std::u16string& utf16)
-{
-    if (utf16.empty())
-    {
-        return "";
-    }
-
-    // Windowsではwchar_tが16ビットであることを確認
-    static_assert(sizeof(wchar_t) == 2);
-
-    // UTF-16文字列をWindows APIに渡す
-    const wchar_t* wideString =
-        reinterpret_cast<const wchar_t*>(utf16.data());
-
-    int wideLength =
-        static_cast<int>(utf16.size());
-
-    // UTF-8変換後に必要なバイト数を取得
-    int utf8Length = WideCharToMultiByte(
-        CP_UTF8,
-        WC_ERR_INVALID_CHARS,
-        wideString,
-        wideLength,
-        nullptr,
-        0,
-        nullptr,
-        nullptr
-    );
-
-    if (utf8Length <= 0)
-    {
-        return "";
-    }
-
-    // UTF-8文字列用バッファを確保
-    std::string utf8(
-        static_cast<size_t>(utf8Length),
-        '\0'
-    );
-
-    // UTF-16からUTF-8へ変換
-    int result = WideCharToMultiByte(
-        CP_UTF8,
-        WC_ERR_INVALID_CHARS,
-        wideString,
-        wideLength,
-        utf8.data(),
-        utf8Length,
-        nullptr,
-        nullptr
-    );
-
-    if (result != utf8Length)
-    {
-        return "";
-    }
-
-    return utf8;
-}
 
 // ============================================================
 // STEP 6-3
@@ -925,6 +860,7 @@ void ShowExFatFileNameEntries()
     // Root Directoryを構成するクラスタ番号を格納する
     std::vector<uint32_t> clusterChain;
 
+
     // STEP 6-2で実装した共通読み込み関数を使用する
     if (!ReadExFatRootDirectoryClusters(
         directoryBuffer,
@@ -934,7 +870,6 @@ void ShowExFatFileNameEntries()
             << "Root Directory read failed.\n";
         return;
     }
-
     // 読み込み結果を確認する
     if (directoryBuffer.empty() ||
         clusterChain.empty())

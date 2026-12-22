@@ -18,7 +18,7 @@
 #include "DiskReader.h"
 #include "HexDump.h"
 #include "ExFatReadFatEntry.h"
-
+#include "ExFatString.h"
 
 namespace
 {
@@ -49,67 +49,6 @@ namespace
         uint64_t bytesPerSector = 0;
     };
 
-    // --------------------------------------------------------
-    // UTF-16コードポイントをUTF-8へ変換する
-    // --------------------------------------------------------
-    void AppendUtf8(std::string& output, uint32_t cp)
-    {
-        if (cp <= 0x7F)
-        {
-            output.push_back(static_cast<char>(cp));
-        }
-        else if (cp <= 0x7FF)
-        {
-            output.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-            output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-        else if (cp <= 0xFFFF)
-        {
-            output.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-            output.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-        else
-        {
-            output.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-            output.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-            output.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-            output.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-        }
-    }
-
-    std::string ToUtf8(const std::u16string& input)
-    {
-        std::string output;
-
-        for (size_t i = 0; i < input.size(); ++i)
-        {
-            uint32_t cp = input[i];
-
-            if (cp >= 0xD800 && cp <= 0xDBFF)
-            {
-                if (i + 1 >= input.size())
-                    return "";
-
-                uint32_t low = input[++i];
-
-                if (low < 0xDC00 || low > 0xDFFF)
-                    return "";
-
-                cp = 0x10000 +
-                    ((cp - 0xD800) << 10) +
-                    (low - 0xDC00);
-            }
-            else if (cp >= 0xDC00 && cp <= 0xDFFF)
-            {
-                return "";
-            }
-
-            AppendUtf8(output, cp);
-        }
-
-        return output;
-    }
 
     // --------------------------------------------------------
     // 入力パスの区切り文字を統一する
@@ -321,7 +260,7 @@ namespace
             if (utf16Name.size() != stream.nameLength)
                 continue;
 
-            std::string name = ToUtf8(utf16Name);
+            std::string name = ExFatUtf16ToUtf8(utf16Name);
 
             if (name.empty())
                 continue;
