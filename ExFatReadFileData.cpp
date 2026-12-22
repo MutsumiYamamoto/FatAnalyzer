@@ -1,6 +1,7 @@
 #include "ExFatReadFileData.h"
 #include "FatReadBootSector.h"
 #include "HexDump.h"
+#include "ExFatReadFatEntry.h"
 
 #include <iostream>
 #include <fstream>
@@ -21,61 +22,7 @@
 // FATチェーンの循環、不正クラスタ、途中終了を検出する。
 // ============================================================
 
-// ------------------------------------------------------------
-// 16進数とASCIIでデータを表示する
-// ------------------------------------------------------------
 
-
-// ------------------------------------------------------------
-// FATエントリを読み込む
-// ------------------------------------------------------------
-
-static bool ReadExFatNextCluster(
-    std::ifstream& file,
-    uint64_t fatOffset,
-    uint64_t fatLengthBytes,
-    uint32_t cluster,
-    uint32_t& nextCluster)
-{
-    uint64_t entryOffset =
-        static_cast<uint64_t>(cluster) * 4;
-
-    if (entryOffset > fatLengthBytes ||
-        fatLengthBytes - entryOffset < 4)
-    {
-        return false;
-    }
-
-    uint64_t position =
-        fatOffset + entryOffset;
-
-    uint8_t entry[4]{};
-
-    file.clear();
-
-    file.seekg(
-        static_cast<std::streamoff>(position),
-        std::ios::beg);
-
-    if (!file)
-        return false;
-
-    file.read(
-        reinterpret_cast<char*>(entry),
-        sizeof(entry));
-
-    if (!file)
-        return false;
-
-    // exFATのFATエントリはリトルエンディアン
-    nextCluster =
-        static_cast<uint32_t>(entry[0]) |
-        (static_cast<uint32_t>(entry[1]) << 8) |
-        (static_cast<uint32_t>(entry[2]) << 16) |
-        (static_cast<uint32_t>(entry[3]) << 24);
-
-    return true;
-}
 
 // ------------------------------------------------------------
 // メイン処理
@@ -350,7 +297,7 @@ void ShowExFatDumpFileData()
         {
             uint32_t nextCluster = 0;
 
-            if (!ReadExFatNextCluster(
+            if (!ReadExFatFatEntryCommon(
                 file,
                 fatOffset,
                 fatLengthBytes,

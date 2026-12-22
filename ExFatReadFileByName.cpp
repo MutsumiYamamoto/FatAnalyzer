@@ -17,7 +17,7 @@
 
 #include "DiskReader.h"
 #include "HexDump.h"
-
+#include "ExFatReadFatEntry.h"
 
 
 namespace
@@ -375,6 +375,12 @@ namespace
     // --------------------------------------------------------
     // FATエントリをリトルエンディアンで取得する
     // --------------------------------------------------------
+// ============================================================
+// STEP 8-7 : FATエントリ共通読み取りへの委譲
+//
+// 呼び出し元のコードは変更しない。
+// ============================================================
+
     bool ReadNextCluster(
         std::ifstream& file,
         const VolumeInfo& volume,
@@ -383,75 +389,17 @@ namespace
     {
         if (cluster < 2 ||
             cluster >= volume.maxClusterExclusive)
-            return false;
-
-        uint64_t entryOffset =
-            static_cast<uint64_t>(cluster) * 4;
-
-        if (entryOffset > volume.fatLength ||
-            volume.fatLength - entryOffset < 4)
-            return false;
-
-        uint8_t bytes[4]{};
-
-
-        // ============================================================
-        // 既存のReadExFatEntry()と同じ先行読み取り処理
-        //
-        // FAT領域の先頭4バイトを一度読み込んでから、
-        // 指定クラスタのFATエントリを読み取る。
-        // ============================================================
-
-        uint32_t dummy = 0;
-
-        file.clear();
-
-        file.seekg(
-            static_cast<std::streamoff>(volume.fatOffset),
-            std::ios::beg);
-
-        if (!file)
         {
-            std::cout << "FAT initial seek failed.\n";
             return false;
         }
 
-        file.read(
-            reinterpret_cast<char*>(&dummy),
-            sizeof(dummy));
-
-        if (!file)
-        {
-            std::cout << "FAT initial read failed.\n";
-            return false;
-        }
-
-
-
-        file.clear();
-        file.seekg(
-            static_cast<std::streamoff>(
-                volume.fatOffset + entryOffset),
-            std::ios::beg);
-
-        if (!file)
-            return false;
-
-        file.read(
-            reinterpret_cast<char*>(bytes), 4);
-
-        if (!file)
-            return false;
-
-        next =
-            static_cast<uint32_t>(bytes[0]) |
-            (static_cast<uint32_t>(bytes[1]) << 8) |
-            (static_cast<uint32_t>(bytes[2]) << 16) |
-            (static_cast<uint32_t>(bytes[3]) << 24);
-
-        return true;
+        return ReadExFatFatEntryCommon(
+            file,
+            volume.fatOffset,
+            volume.fatLength,
+            cluster,
+            next);
     }
-
 
     // ============================================================
     // STEP 8-2 / 8-3

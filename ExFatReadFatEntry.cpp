@@ -95,6 +95,16 @@ static bool GetExFatInfo(
 }
 
 // 指定クラスタのFATエントリを読み取る
+// ============================================================
+// STEP 8-7 : exFAT FATエントリ読み取り共通化
+//
+// 既存の関数名・引数は維持する。
+// Boot SectorからFAT領域長を取得し、
+// 共通ReadExFatFatEntryCommon()へ処理を委譲する。
+//
+// FAT領域先頭の先行読み取りは共通関数側で実施する。
+// ============================================================
+
 bool ReadExFatEntry(
     std::ifstream& file,
     uint64_t fatOffset,
@@ -103,46 +113,151 @@ bool ReadExFatEntry(
 {
     value = 0;
 
-    uint64_t pos =
-        fatOffset + static_cast<uint64_t>(cluster) * 4;
+    // --------------------------------------------------------
+    // 1. Boot Sectorを読み込む
+    // --------------------------------------------------------
 
-    // FAT領域の先頭を一度読み込む
+    exFATBootSector boot{};
+
+    file.clear();
+
+    file.seekg(
+        0,
+        std::ios::beg);
+
+    if (!file)
+        return false;
+
+    file.read(
+        reinterpret_cast<char*>(&boot),
+        sizeof(boot));
+
+    if (!file)
+        return false;
+
+    // --------------------------------------------------------
+    // 2. Boot Sectorの基本情報を確認する
+    // --------------------------------------------------------
+
+    if (std::memcmp(
+        boot.fileSystemName,
+        "EXFAT   ",
+        8) != 0 ||
+        boot.bootSectorSignature != 0xAA55 ||
+        boot.bytesPerSectorShift < 9 ||
+        boot.bytesPerSectorShift > 12 ||
+        boot.fatLength == 0)
+    {
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 3. FAT領域長を計算する
+    // --------------------------------------------------------
+
+    uint64_t bytesPerSector =
+        1ULL << boot.bytesPerSectorShift;
+
+    uint64_t fatLengthBytes =
+        static_cast<uint64_t>(boot.fatLength)
+        * bytesPerSector;
+
+    // --------------------------------------------------------
+    // 4. 共通FAT読み取り関数へ委譲する
+    // --------------------------------------------------------
+
+    return ReadExFatFatEntryCommon(
+        file,
+        fatOffset,
+        fatLengthBytes,
+        cluster,
+        value);
+}
+// ============================================================
+// STEP 8-7 : exFAT FATエントリ共通読み取り
+//
+// 既存のReadExFatEntry()で正常動作している
+// FAT領域先頭の先行読み取りを維持する。
+// ============================================================
+
+bool ReadExFatFatEntryCommon(
+    std::ifstream& file,
+    uint64_t fatOffset,
+    uint64_t fatLengthBytes,
+    uint32_t cluster,
+    uint32_t& value)
+{
+    value = 0;
+
+    // FATエントリは4バイト
+    uint64_t entryOffset =
+        static_cast<uint64_t>(cluster) * 4;
+
+    // FAT領域の範囲確認
+    if (entryOffset > fatLengthBytes ||
+        fatLengthBytes - entryOffset < 4)
+    {
+        return false;
+    }
+
+    // --------------------------------------------------------
+    // 1. FAT領域先頭の先行読み取り
+    // --------------------------------------------------------
+
     uint32_t dummy = 0;
 
     file.clear();
+
     file.seekg(
         static_cast<std::streamoff>(fatOffset),
-        std::ios::beg
-    );
+        std::ios::beg);
 
     if (!file)
         return false;
 
     file.read(
         reinterpret_cast<char*>(&dummy),
-        sizeof(dummy)
-    );
+        sizeof(dummy));
 
     if (!file)
         return false;
 
-    // 目的のFATエントリへ移動
+    // --------------------------------------------------------
+    // 2. 対象FATエントリを読み取る
+    // --------------------------------------------------------
+
+    uint64_t position =
+        fatOffset + entryOffset;
+
+    uint8_t bytes[4]{};
+
     file.clear();
+
     file.seekg(
-        static_cast<std::streamoff>(pos),
-        std::ios::beg
-    );
+        static_cast<std::streamoff>(position),
+        std::ios::beg);
 
     if (!file)
         return false;
 
-    // FATエントリを読み込む
     file.read(
-        reinterpret_cast<char*>(&value),
-        sizeof(value)
-    );
+        reinterpret_cast<char*>(bytes),
+        sizeof(bytes));
 
-    return static_cast<bool>(file);
+    if (!file)
+        return false;
+
+    // --------------------------------------------------------
+    // 3. リトルエンディアンから32ビット値へ変換
+    // --------------------------------------------------------
+
+    value =
+        static_cast<uint32_t>(bytes[0]) |
+        (static_cast<uint32_t>(bytes[1]) << 8) |
+        (static_cast<uint32_t>(bytes[2]) << 16) |
+        (static_cast<uint32_t>(bytes[3]) << 24);
+
+    return true;
 }
 
 // exFAT FAT Entries表示
