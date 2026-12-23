@@ -20,6 +20,8 @@
 #include "ExFatReadFatEntry.h"
 #include "ExFatString.h"
 
+#include "ExFatEntryParser.h"
+
 namespace
 {
     constexpr const char* DRIVE_PATH = R"(\\.\D:)";
@@ -146,12 +148,14 @@ namespace
         return true;
     }
 
-    // --------------------------------------------------------
-    // ディレクトリ内のファイルを再帰検索する
-    //
-    // ルートはFATチェーン方式で読み取る。
-    // サブディレクトリはStream Extensionの情報を使用。
-    // --------------------------------------------------------
+    // ============================================================
+// STEP 8-7
+// ファイル名指定DUMP用の再帰検索（共通パーサー使用）
+//
+// ディレクトリエントリの解析のみ共通化する。
+// FATチェーン処理・ファイルデータDUMPは変更しない。
+// ============================================================
+
     bool FindFileRecursive(
         uint32_t cluster,
         uint64_t length,
@@ -162,11 +166,27 @@ namespace
         FileInfo& result,
         int depth)
     {
+        // --------------------------------------------------------
+        // 1. 再帰深度とクラスタ番号を確認する
+        // --------------------------------------------------------
+
         if (depth > MAX_DEPTH || cluster < 2)
+        {
             return false;
+        }
+
+        // --------------------------------------------------------
+        // 2. 循環参照を防止する
+        // --------------------------------------------------------
 
         if (!visited.insert(cluster).second)
+        {
             return false;
+        }
+
+        // --------------------------------------------------------
+        // 3. ディレクトリデータを読み込む
+        // --------------------------------------------------------
 
         ExFatDirectoryData directory;
 
@@ -179,124 +199,70 @@ namespace
             return false;
         }
 
-        const auto& buffer = directory.buffer;
+        // --------------------------------------------------------
+        // 4. 共通パーサーでエントリセットを解析する
+        // --------------------------------------------------------
 
-        for (size_t offset = 0;
-            offset + ENTRY_SIZE <= buffer.size();)
+        std::vector<ExFatParsedEntry> parsedEntries;
+
+        if (!ParseExFatEntrySets(
+            directory.buffer,
+            parsedEntries))
         {
-            uint8_t type = buffer[offset];
+            return false;
+        }
 
-            if (type == 0x00)
-                break;
+        // --------------------------------------------------------
+        // 5. ファイル・ディレクトリを順番に検索する
+        // --------------------------------------------------------
 
-            if (type != EXFAT_ENTRY_FILE)
+        for (const auto& entry : parsedEntries)
+        {
+            if (entry.name.empty())
             {
-                offset += ENTRY_SIZE;
                 continue;
             }
 
-            ExFatFileDirectoryEntry fileEntry{};
-
-            std::memcpy(
-                &fileEntry,
-                buffer.data() + offset,
-                sizeof(fileEntry));
-
-            size_t count = fileEntry.secondaryCount;
-            size_t remaining =
-                (buffer.size() - offset) / ENTRY_SIZE;
-
-            if (count < 2 || count >= remaining)
-                return false;
-
-            size_t nextOffset =
-                offset + (count + 1) * ENTRY_SIZE;
-
-            size_t streamOffset = offset + ENTRY_SIZE;
-
-            if (buffer[streamOffset] != EXFAT_ENTRY_STREAM)
-            {
-                offset = nextOffset;
-                continue;
-            }
-
-            ExFatStreamExtensionEntry stream{};
-
-            std::memcpy(
-                &stream,
-                buffer.data() + streamOffset,
-                sizeof(stream));
-
-            std::u16string utf16Name;
-
-            for (size_t i = 2; i <= count; ++i)
-            {
-                size_t nameOffset =
-                    offset + i * ENTRY_SIZE;
-
-                if (buffer[nameOffset] != EXFAT_ENTRY_FILENAME)
-                    continue;
-
-                ExFatFileNameEntry nameEntry{};
-
-                std::memcpy(
-                    &nameEntry,
-                    buffer.data() + nameOffset,
-                    sizeof(nameEntry));
-
-                for (size_t j = 0; j < 15; ++j)
-                {
-                    if (utf16Name.size() >= stream.nameLength)
-                        break;
-
-                    utf16Name.push_back(
-                        static_cast<char16_t>(
-                            nameEntry.fileName[j]));
-                }
-            }
-
-            offset = nextOffset;
-
-            if (utf16Name.size() != stream.nameLength)
-                continue;
-
-            std::string name = ExFatUtf16ToUtf8(utf16Name);
-
-            if (name.empty())
-                continue;
-
+            // 現在のディレクトリからの相対パスを生成する
             std::string fullPath =
                 currentPath.empty()
-                ? name
-                : currentPath + "/" + name;
+                ? entry.name
+                : currentPath + "/" + entry.name;
 
-            bool isDirectory =
-                (fileEntry.fileAttributes &
-                    EXFAT_ATTR_DIRECTORY) != 0;
+            // ----------------------------------------------------
+            // 6. 指定されたファイルパスと照合する
+            // ----------------------------------------------------
 
-            bool childNoFatChain =
-                (stream.generalSecondaryFlags &
-                    EXFAT_NO_FAT_CHAIN) != 0;
-
-            // ファイル名とパスが一致した場合
-            if (!isDirectory && fullPath == targetPath)
+            if (!entry.isDirectory &&
+                fullPath == targetPath)
             {
                 result.path = fullPath;
-                result.firstCluster = stream.firstCluster;
-                result.dataLength = stream.dataLength;
-                result.validDataLength = stream.validDataLength;
-                result.noFatChain = childNoFatChain;
+
+                result.firstCluster =
+                    entry.firstCluster;
+
+                result.dataLength =
+                    entry.dataLength;
+
+                result.validDataLength =
+                    entry.validDataLength;
+
+                result.noFatChain =
+                    entry.noFatChain;
 
                 return true;
             }
 
-            // サブディレクトリを再帰検索する
-            if (isDirectory)
+            // ----------------------------------------------------
+            // 7. サブディレクトリを再帰検索する
+            // ----------------------------------------------------
+
+            if (entry.isDirectory)
             {
                 if (FindFileRecursive(
-                    stream.firstCluster,
-                    stream.dataLength,
-                    childNoFatChain,
+                    entry.firstCluster,
+                    entry.dataLength,
+                    entry.noFatChain,
                     fullPath,
                     targetPath,
                     visited,
@@ -308,17 +274,18 @@ namespace
             }
         }
 
+        // 対象ファイルが見つからなかった
         return false;
     }
 
     // --------------------------------------------------------
     // FATエントリをリトルエンディアンで取得する
     // --------------------------------------------------------
-// ============================================================
-// STEP 8-7 : FATエントリ共通読み取りへの委譲
-//
-// 呼び出し元のコードは変更しない。
-// ============================================================
+    // ============================================================
+    // STEP 8-7 : FATエントリ共通読み取りへの委譲
+    //
+    // 呼び出し元のコードは変更しない。
+    // ============================================================
 
     bool ReadNextCluster(
         std::ifstream& file,

@@ -1,6 +1,7 @@
 #include "ExFatSubDirectory.h"
 #include "ExFatDirectoryEntry.h"
 #include "ExFatString.h"
+#include "ExFatEntryParser.h"
 
 #include <iostream>
 #include <iomanip>
@@ -14,126 +15,72 @@
 
 
 // ============================================================
-// STEP 7-2-1
-// サブディレクトリエントリ解析
+// STEP 8-7
+// サブディレクトリエントリ共通解析
+//
+// 0x85 / 0xC0 / 0xC1 の解析を共通パーサーに委譲する。
+// ディレクトリの読み込み処理は変更しない。
 // ============================================================
 
 void ParseExFatDirectoryEntries(
     const ExFatDirectoryData& directory)
 {
-    constexpr size_t ENTRY_SIZE = 32;
+    // --------------------------------------------------------
+    // 1. 共通パーサーでエントリセットを解析する
+    // --------------------------------------------------------
 
-    const auto& buffer = directory.buffer;
+    std::vector<ExFatParsedEntry> parsedEntries;
 
-    uint32_t entryCount = 0;
-
-    for (size_t offset = 0;
-        offset + ENTRY_SIZE <= buffer.size();)
+    if (!ParseExFatEntrySets(
+        directory.buffer,
+        parsedEntries))
     {
-        uint8_t entryType = buffer[offset];
+        std::cout
+            << "Subdirectory entry parse failed.\n";
+        return;
+    }
 
-        if (entryType == 0x00)
-            break;
+    // --------------------------------------------------------
+    // 2. 解析結果を表示する
+    // --------------------------------------------------------
 
-        if (entryType != EXFAT_ENTRY_FILE)
+    for (const auto& entry : parsedEntries)
+    {
+        // エントリセットの連結バッファ内位置
+        size_t offset = entry.bufferOffset;
+
+        // クラスタサイズの異常を確認する
+        if (directory.bytesPerCluster == 0)
         {
-            offset += ENTRY_SIZE;
-            continue;
-        }
-
-        ExFatFileDirectoryEntry fileEntry{};
-
-        std::memcpy(
-            &fileEntry,
-            buffer.data() + offset,
-            sizeof(fileEntry));
-
-        size_t secondaryCount =
-            fileEntry.secondaryCount;
-
-        size_t remainingEntries =
-            (buffer.size() - offset) / ENTRY_SIZE;
-
-        if (secondaryCount < 2 ||
-            secondaryCount >= remainingEntries)
-        {
-            std::cout << "Invalid secondary count.\n";
-            break;
-        }
-
-        size_t streamOffset =
-            offset + ENTRY_SIZE;
-
-        if (buffer[streamOffset] != EXFAT_ENTRY_STREAM)
-        {
-            std::cout << "Stream Extension Entry missing.\n";
-            offset += (secondaryCount + 1) * ENTRY_SIZE;
-            continue;
-        }
-
-        ExFatStreamExtensionEntry streamEntry{};
-
-        std::memcpy(
-            &streamEntry,
-            buffer.data() + streamOffset,
-            sizeof(streamEntry));
-
-        size_t nameLength = streamEntry.nameLength;
-
-        std::u16string utf16Name;
-
-        for (size_t i = 2; i <= secondaryCount; ++i)
-        {
-            size_t nameOffset =
-                offset + i * ENTRY_SIZE;
-
-            if (buffer[nameOffset] != EXFAT_ENTRY_FILENAME)
-                continue;
-
-            ExFatFileNameEntry nameEntry{};
-
-            std::memcpy(
-                &nameEntry,
-                buffer.data() + nameOffset,
-                sizeof(nameEntry));
-
-            for (size_t j = 0; j < 15; ++j)
-            {
-                if (utf16Name.size() >= nameLength)
-                    break;
-
-                utf16Name.push_back(
-                    static_cast<char16_t>(
-                        nameEntry.fileName[j]));
-            }
-        }
-
-        bool isDirectory =
-            (fileEntry.fileAttributes &
-                EXFAT_ATTR_DIRECTORY) != 0;
-
-        bool noFatChain =
-            (streamEntry.generalSecondaryFlags &
-                EXFAT_NO_FAT_CHAIN) != 0;
-
-        std::string name =
-            ExFatUtf16ToUtf8(utf16Name);
-
-        // 連結バッファ内の位置から物理位置を計算
-        size_t clusterIndex =
-            offset / directory.bytesPerCluster;
-
-        uint64_t offsetInCluster =
-            offset % directory.bytesPerCluster;
-
-        if (clusterIndex >= directory.clusterChain.size())
-        {
-            std::cout << "Invalid directory offset.\n";
+            std::cout
+                << "Invalid bytes per cluster.\n";
             return;
         }
 
+        // バッファ内のクラスタ番号位置を計算する
+        size_t clusterIndex =
+            static_cast<size_t>(
+                offset / directory.bytesPerCluster);
+
+        // クラスタ内の相対位置を計算する
+        uint64_t offsetInCluster =
+            offset % directory.bytesPerCluster;
+
+        // クラスタチェーンの範囲を確認する
+        if (clusterIndex >= directory.clusterChain.size())
+        {
+            std::cout
+                << "Invalid directory offset.\n";
+            return;
+        }
+
+        // 実際のクラスタ番号を取得する
         uint32_t cluster =
             directory.clusterChain[clusterIndex];
+
+        // ----------------------------------------------------
+        // 3. 物理オフセットを計算する
+        // ----------------------------------------------------
 
         uint64_t physicalOffset =
             directory.clusterHeapOffset +
@@ -141,36 +88,58 @@ void ParseExFatDirectoryEntries(
             * directory.bytesPerCluster +
             offsetInCluster;
 
+        // ----------------------------------------------------
+        // 4. 解析結果を表示する
+        // ----------------------------------------------------
+
         std::cout
             << "\n----------------------------------------\n"
+
             << "Entry Offset : 0x"
-            << std::hex << std::uppercase
-            << physicalOffset << std::dec << '\n'
+            << std::hex
+            << std::uppercase
+            << physicalOffset
+            << std::dec
+            << '\n'
+
             << "Entry Category : "
-            << (isDirectory ? "Directory" : "File") << '\n'
-            << "File Name : " << name << '\n'
-            << "First Cluster : " << streamEntry.firstCluster << '\n'
-            << "Data Length : " << streamEntry.dataLength << '\n'
-            << "Valid Data Length : " << streamEntry.validDataLength << '\n'
+            << (entry.isDirectory ? "Directory" : "File")
+            << '\n'
+
+            << "File Name : "
+            << entry.name
+            << '\n'
+
+            << "First Cluster : "
+            << entry.firstCluster
+            << '\n'
+
+            << "Data Length : "
+            << entry.dataLength
+            << '\n'
+
+            << "Valid Data Length : "
+            << entry.validDataLength
+            << '\n'
+
             << "No FAT Chain : "
-            << (noFatChain ? "Yes" : "No") << '\n';
-
-        if (utf16Name.size() != nameLength)
-        {
-            std::cout << "Warning: File name length mismatch.\n";
-        }
-
-        ++entryCount;
-
-        offset += (secondaryCount + 1) * ENTRY_SIZE;
+            << (entry.noFatChain ? "Yes" : "No")
+            << '\n';
     }
+
+    // --------------------------------------------------------
+    // 5. エントリ数を表示する
+    // --------------------------------------------------------
 
     std::cout
         << "\nTotal Files/Directories : "
-        << entryCount << '\n';
+        << parsedEntries.size()
+        << '\n';
 
+    // 表示形式を元に戻す
     std::cout
-        << std::dec << std::nouppercase
+        << std::dec
+        << std::nouppercase
         << std::setfill(' ');
 }
 
@@ -235,13 +204,11 @@ void ShowExFatSubDirectoryEntries()
 }
 
 // ============================================================
-// STEP 5 : exFATサブディレクトリ再帰解析
+// STEP 8-7
+// exFATディレクトリツリー再帰解析（共通パーサー使用）
 //
-// startCluster : 解析開始クラスタ
-// dataLength   : ディレクトリのデータ長
-// noFatChain   : true = 連続配置
-//
-// 既存のメニュー20には影響しない
+// 既存の再帰処理、循環参照防止、最大深度制限を維持する。
+// エントリセット解析のみ共通パーサーへ委譲する。
 // ============================================================
 
 void ParseExFatDirectoryRecursive(
@@ -249,12 +216,12 @@ void ParseExFatDirectoryRecursive(
     uint64_t dataLength,
     bool noFatChain)
 {
-    constexpr size_t ENTRY_SIZE = 32;
     constexpr int MAX_DEPTH = 32;
 
-    // 循環参照を防止する
+    // 同じディレクトリを繰り返し解析しないための集合
     std::unordered_set<uint32_t> visitedClusters;
 
+    // 再帰処理用関数
     std::function<void(uint32_t, uint64_t, bool, int)>
         parseDirectory;
 
@@ -264,7 +231,10 @@ void ParseExFatDirectoryRecursive(
             bool noFat,
             int depth)
         {
-            // 再帰の深さを制限
+            // ------------------------------------------------
+            // 1. 再帰深度を確認する
+            // ------------------------------------------------
+
             if (depth > MAX_DEPTH)
             {
                 std::cout
@@ -272,7 +242,10 @@ void ParseExFatDirectoryRecursive(
                 return;
             }
 
-            // 不正クラスタ
+            // ------------------------------------------------
+            // 2. クラスタ番号を確認する
+            // ------------------------------------------------
+
             if (cluster < 2)
             {
                 std::cout
@@ -280,16 +253,23 @@ void ParseExFatDirectoryRecursive(
                 return;
             }
 
-            // 循環参照の検出
+            // ------------------------------------------------
+            // 3. 循環参照を検出する
+            // ------------------------------------------------
+
             if (!visitedClusters.insert(cluster).second)
             {
                 std::cout
                     << "Directory already visited: "
-                    << cluster << '\n';
+                    << cluster
+                    << '\n';
                 return;
             }
 
-            // ディレクトリデータを読み込む
+            // ------------------------------------------------
+            // 4. ディレクトリデータを読み込む
+            // ------------------------------------------------
+
             ExFatDirectoryData directory;
 
             if (!ReadExFatDirectoryClusters(
@@ -300,153 +280,76 @@ void ParseExFatDirectoryRecursive(
             {
                 std::cout
                     << "Directory read failed: "
-                    << cluster << '\n';
+                    << cluster
+                    << '\n';
                 return;
             }
 
-            const auto& buffer = directory.buffer;
+            // ------------------------------------------------
+            // 5. 共通パーサーでエントリセットを解析する
+            // ------------------------------------------------
+
+            std::vector<ExFatParsedEntry> parsedEntries;
+
+            if (!ParseExFatEntrySets(
+                directory.buffer,
+                parsedEntries))
+            {
+                std::cout
+                    << "Directory entry parse failed: "
+                    << cluster
+                    << '\n';
+                return;
+            }
+
+            // ------------------------------------------------
+            // 6. ディレクトリ情報を表示する
+            // ------------------------------------------------
 
             std::string indent(depth * 2, ' ');
 
             std::cout
                 << indent
                 << "[Directory Cluster "
-                << cluster << "]\n";
+                << cluster
+                << "]\n";
 
-            for (size_t offset = 0;
-                offset + ENTRY_SIZE <= buffer.size();)
+            // ------------------------------------------------
+            // 7. 解析済みエントリを順番に処理する
+            // ------------------------------------------------
+
+            for (const auto& entry : parsedEntries)
             {
-                uint8_t entryType = buffer[offset];
-
-                // ディレクトリ終端
-                if (entryType == 0x00)
-                    break;
-
-                if (entryType != EXFAT_ENTRY_FILE)
-                {
-                    offset += ENTRY_SIZE;
-                    continue;
-                }
-
-                ExFatFileDirectoryEntry fileEntry{};
-
-                std::memcpy(
-                    &fileEntry,
-                    buffer.data() + offset,
-                    sizeof(fileEntry));
-
-                size_t secondaryCount =
-                    fileEntry.secondaryCount;
-
-                size_t remainingEntries =
-                    (buffer.size() - offset) / ENTRY_SIZE;
-
-                if (secondaryCount < 2 ||
-                    secondaryCount >= remainingEntries)
-                {
-                    std::cout
-                        << indent
-                        << "Invalid secondary count.\n";
-                    break;
-                }
-
-                size_t streamOffset =
-                    offset + ENTRY_SIZE;
-
-                if (buffer[streamOffset] != EXFAT_ENTRY_STREAM)
-                {
-                    offset +=
-                        (secondaryCount + 1) * ENTRY_SIZE;
-                    continue;
-                }
-
-                ExFatStreamExtensionEntry streamEntry{};
-
-                std::memcpy(
-                    &streamEntry,
-                    buffer.data() + streamOffset,
-                    sizeof(streamEntry));
-
-                std::u16string utf16Name;
-
-                for (size_t i = 2;
-                    i <= secondaryCount; ++i)
-                {
-                    size_t nameOffset =
-                        offset + i * ENTRY_SIZE;
-
-                    if (buffer[nameOffset] !=
-                        EXFAT_ENTRY_FILENAME)
-                    {
-                        continue;
-                    }
-
-                    ExFatFileNameEntry nameEntry{};
-
-                    std::memcpy(
-                        &nameEntry,
-                        buffer.data() + nameOffset,
-                        sizeof(nameEntry));
-
-                    for (size_t j = 0; j < 15; ++j)
-                    {
-                        if (utf16Name.size() >=
-                            streamEntry.nameLength)
-                        {
-                            break;
-                        }
-
-                        utf16Name.push_back(
-                            static_cast<char16_t>(
-                                nameEntry.fileName[j]));
-                    }
-                }
-
-                std::string name =
-                    ExFatUtf16ToUtf8(utf16Name);
-
-                bool isDirectory =
-                    (fileEntry.fileAttributes &
-                        EXFAT_ATTR_DIRECTORY) != 0;
-
-                bool childNoFatChain =
-                    (streamEntry.generalSecondaryFlags &
-                        EXFAT_NO_FAT_CHAIN) != 0;
-
-                uint32_t childCluster =
-                    streamEntry.firstCluster;
-
-                uint64_t childLength =
-                    streamEntry.dataLength;
-
                 // ファイル・ディレクトリ情報を表示
                 std::cout
                     << indent
-                    << (isDirectory ? "[DIR] " : "[FILE] ")
-                    << name
-                    << "  Cluster="
-                    << childCluster
-                    << "  Size="
-                    << childLength
+                    << (entry.isDirectory ? "[DIR] " : "[FILE] ")
+                    << entry.name
+                    << " Cluster="
+                    << entry.firstCluster
+                    << " Size="
+                    << entry.dataLength
                     << '\n';
 
-                // 次のエントリ位置を確定してから再帰する
-                offset +=
-                    (secondaryCount + 1) * ENTRY_SIZE;
+                // ------------------------------------------------
+                // 8. サブディレクトリなら再帰解析する
+                // ------------------------------------------------
 
-                // サブディレクトリなら再帰解析
-                if (isDirectory)
+                if (entry.isDirectory)
                 {
                     parseDirectory(
-                        childCluster,
-                        childLength,
-                        childNoFatChain,
+                        entry.firstCluster,
+                        entry.dataLength,
+                        entry.noFatChain,
                         depth + 1);
                 }
             }
         };
 
-    // 最初のディレクトリから解析開始
+    // --------------------------------------------------------
+    // 9. 指定された開始ディレクトリから解析を開始する
+    // --------------------------------------------------------
+
     parseDirectory(
         startCluster,
         dataLength,
