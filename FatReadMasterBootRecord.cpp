@@ -3,9 +3,12 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <vector>
 
 #include "FatReadMasterBootRecord.h"
 #include "DiskReader.h"
+
+#include "HexDump.h"
 
 // ============================================================
 // Read 32-bit Little Endian Value
@@ -180,6 +183,30 @@ int ShowMasterBootRecord()
     // MBR格納用バッファ
     uint8_t mbr[MBR_SECTOR_SIZE] = {};
 
+    // ============================================================
+    // 物理ディスク先頭セクターの事前読み取り
+    //
+    // 過去のUSB読み取り問題との切り分け用。
+    // 既存のMBR解析処理は変更しない。
+    // ============================================================
+
+    std::vector<uint8_t> firstSector;
+
+    if (!reader.ReadSector(
+        0,
+        firstSector))
+    {
+        std::cout
+            << "Initial sector read failed: "
+            << reader.GetLastError()
+            << '\n';
+
+        return 1;
+    }
+
+
+
+
     // 物理ディスク先頭から512バイトを読み取る
     if (!reader.Read(
         0,
@@ -192,6 +219,27 @@ int ShowMasterBootRecord()
 
         return 1;
     }
+
+    // ============================================================
+    // STEP8 最終確認：MBRパーティションテーブルのRAW表示
+    //
+    // MBR内のオフセット446～509（64バイト）を表示する。
+    // 読み取り処理・解析処理は変更しない。
+    // ============================================================
+
+    std::cout
+        << "\n===== MBR PARTITION TABLE RAW =====\n";
+
+    HexDump::Print(
+        mbr + 446,
+        64,
+        446);
+
+
+
+
+
+
 
     // Check Boot Signature
     std::cout
